@@ -39,9 +39,10 @@ const PF_KEYS = [
     ' F7=UP        F8=DOWN      F9=SWAP     F10=LEFT     F11=RIGHT    F12=RETRIEVE'
 ]
 
-export const paintActionBar = (p: Painter): void => {
+// SDSF's action bar, or another panel's (ISPF EDIT has its own).
+export const paintActionBar = (p: Painter, entries: string[] = ACTION_BAR): void => {
     let col = 2
-    for (const entry of ACTION_BAR) {
+    for (const entry of entries) {
         p.text(ROW_ACTION_BAR, col, entry, { color: E3270Color.WHITE })
         // The mnemonic letter, underscored as in CUA.
         p.attribute(ROW_ACTION_BAR, col, 1, E3270Color.WHITE, E3270Highlight.UNDERSCORE)
@@ -72,6 +73,6 @@ export const paintCommandLine = (p: Painter, command: string, scroll: string): {
     return { command: commandField, scroll: scrollField }
 }
 
-export const paintPfKeys = (p: Painter): void => {
-    PF_KEYS.forEach((line, i) => p.text(rowPfKeys(p.screen) + i, 1, line.slice(1), { color: E3270Color.WHITE }))
+export const paintPfKeys = (p: Painter, keys: string[] = PF_KEYS): void => {
+    keys.forEach((line, i) => p.text(rowPfKeys(p.screen) + i, 1, line.slice(1), { color: E3270Color.WHITE }))
 }

@@ -45,6 +45,10 @@ class FakeSource implements ISdsfDataSource {
     classes: ISdsfJobClass[] = []
     systemRequests: ISdsfSystemRequest[] = []
     quotas: ISdsfQuotaItem[] = []
+    yamlText = ''                                      // what READ_YAML answers
+    managedBy = ''
+    saved: string[] = []                               // what REPLACE_YAML was given, in order
+    saveAnswer?: Partial<ISdsfMessageResponse>         // what the next REPLACE_YAML answers instead of ok
     volumes: ISdsfVolume[] = []
     request = (request: ISdsfRequest): Promise<ISdsfMessageResponse> => {
         this.requests.push(request)
@@ -70,6 +74,17 @@ class FakeSource implements ISdsfDataSource {
                 return Promise.resolve(response({ command: request.command, classes: this.classes, ...next }))
             case ESdsfCommand.REQUESTS:
                 return Promise.resolve(response({ command: request.command, requests: this.systemRequests, ...next }))
+            case ESdsfCommand.READ_YAML:
+                return Promise.resolve(response({ command: request.command, yaml: this.yamlText, managedBy: this.managedBy, ...next }))
+            case ESdsfCommand.REPLACE_YAML: {
+                const answer = this.saveAnswer
+                this.saveAnswer = undefined
+                if (!answer) {
+                    this.saved.push(request.yaml ?? '')
+                    this.yamlText = (request.yaml ?? '').replace(/resourceVersion: '(\d+)'/, (_, v) => `resourceVersion: '${Number(v) + 1}'`)
+                }
+                return Promise.resolve(response({ command: request.command, ...answer, ...next }))
+            }
             case ESdsfCommand.QUOTAS:
                 return Promise.resolve(response({ command: request.command, quotas: this.quotas, ...next }))
             case ESdsfCommand.VOLUMES:
@@ -1860,4 +1875,282 @@ test('the Confirm Action window names JOBNAME.STEPNAME; D on a pod heads its des
     await enter(s)
     assert.deepEqual(source.requests.at(-1), { command: ESdsfCommand.DESCRIBE, objectKind: ESdsfObjectKind.POD, targetNamespace: 'shop', targetName: 'api-7d9f8b6c4-m3pq1' })
     assert.match(row(s, ROW_TITLE), /DESCRIBE API {6}STC00005/)
+})
+
+// ─── SE: ISPF EDIT of a workload ──────────────────────────────────────────────
+
+const YAML = [
+    'apiVersion: apps/v1',
+    'kind: Deployment',
+    'metadata:',
+    '  name: api',
+    '  namespace: shop',
+    "  resourceVersion: '4711'",
+    'spec:',
+    '  replicas: 2',
+    '  template:',
+    '    spec:',
+    '      containers:',
+    '        - name: api',
+    '          image: api:2'
+].join('\n') + '\n'
+
+const ROW_FIRST_LINE = 5          // under the Top of Data mark
+// Types at a place of the screen, erasing what was after it in its field first.
+const at = (s: SdsfSession, r: number, c: number, text: string) => {
+    const screen = s.terminal.screen
+    screen.cursor = screen.address(r, c)
+    s.key({ key: E3270Key.ERASE_EOF })
+    type(s, text)
+}
+const lineRow = (s: SdsfSession, line: number) => row(s, ROW_FIRST_LINE + line)
+// A command on the editor's command line: 'Command ===>' leaves its field at column 14, not SDSF's 20.
+const ecommand = async (s: SdsfSession, text: string, a: E3270Aid = E3270Aid.ENTER) => {
+    at(s, ROW_COMMAND, 14, text)
+    await aid(s, a)
+}
+
+const openEdit = async (over: Partial<ISdsfPod> = {}) => {
+    const o = await openDa([replica('x2kq9', { controllerKind: 'ReplicaSet', ...over })])
+    o.source.yamlText = YAML
+    np(o.s, 0, 'se')
+    await enter(o.s)
+    return o
+}
+
+test('SE on a pod opens its Deployment in ISPF EDIT: title, columns, Top of Data, numbers and the text, with HILITE', async () => {
+    const { s, source } = await openEdit()
+    assert.equal(s.panel, ESdsfPanel.EDIT)
+    assert.deepEqual(source.requests.at(-1), { command: ESdsfCommand.READ_YAML, objectKind: ESdsfObjectKind.DEPLOYMENT, targetNamespace: 'shop', targetName: 'api' })
+    assert.match(row(s, 0), /^ {2}File {2}Edit {2}Edit_Settings {2}Menu/)
+    assert.match(row(s, ROW_TITLE), /^ EDIT {7}SHOP\.DEPLOYMENT\(API\) +Columns 00001 00072$/)
+    assert.match(row(s, ROW_COMMAND), /^ Command ===> +Scroll ===> CSR $/)
+    assert.match(row(s, 4), /^ \*{6} \*+ Top of Data \*+$/)
+    assert.equal(lineRow(s, 0).trimEnd(), ' 000001 apiVersion: apps/v1')
+    assert.equal(lineRow(s, 12).trimEnd(), ' 000013           image: api:2')
+    assert.match(row(s, ROW_FIRST_LINE + 13), /Bottom of Data/)
+    assert.match(row(s, rowPfKeys(s.terminal.screen)), /F3=Exit .* F5=Rfind .* F6=Rchange/)
+    const screen = s.terminal.screen
+    assert.equal(displayCell(screen, screen.address(ROW_FIRST_LINE + 7, 10)).color, E3270Color.TURQUOISE, 'a key')
+    assert.equal(displayCell(screen, screen.address(ROW_FIRST_LINE + 7, 20)).color, E3270Color.GREEN, 'its value')
+    assert.equal(displayCell(screen, screen.address(4, 2)).color, E3270Color.RED, 'the ****** of the mark')
+    assert.equal(screen.isProtected(screen.address(ROW_FIRST_LINE, 2)), false, 'the prefix area takes line commands')
+    assert.equal(screen.isProtected(screen.address(ROW_FIRST_LINE, 10)), false, 'the data is typed over')
+})
+
+test('typing over the text and END (PF3) saves it as typed and goes back to the DA; unchanged, END just goes back', async () => {
+    const { s, source } = await openEdit()
+    at(s, ROW_FIRST_LINE + 7, 8 + 12, '3')
+    await aid(s, E3270Aid.PF3)
+    assert.equal(source.saved.length, 1)
+    assert.match(source.saved[0], /\n {2}replicas: 3\n/)
+    assert.equal(source.saved[0], YAML.replace('replicas: 2', 'replicas: 3'), 'the rest exactly as read')
+    assert.deepEqual(source.requests.find(r => r.command === ESdsfCommand.REPLACE_YAML)?.objectKind, ESdsfObjectKind.DEPLOYMENT)
+    assert.equal(s.panel, ESdsfPanel.DA)
+    assert.match(row(s, ROW_TITLE), /SAVED$/)
+    np(s, 0, 'se')
+    await enter(s)
+    await aid(s, E3270Aid.PF3)
+    assert.equal(source.saved.length, 1, 'nothing changed: nothing saved')
+    assert.equal(s.panel, ESdsfPanel.DA)
+    await command(s, 'ulog')
+    assert.match(screenText(s), /SE {2}shop\/api +SAVED/)
+})
+
+test('SAVE stays in the editor with the text read again (its new resourceVersion), so a second SAVE is not a conflict', async () => {
+    const { s, source } = await openEdit()
+    at(s, ROW_FIRST_LINE + 7, 8 + 12, '4')
+    await ecommand(s, 'save')
+    assert.equal(s.panel, ESdsfPanel.EDIT)
+    assert.match(row(s, ROW_TITLE), /SAVED$/)
+    assert.match(lineRow(s, 5), /resourceVersion: '4712'/, 'read again after saving')
+    at(s, ROW_FIRST_LINE + 7, 8 + 12, '5')
+    await ecommand(s, 'save')
+    assert.match(source.saved[1], /resourceVersion: '4712'/)
+    assert.match(source.saved[1], /replicas: 5/)
+})
+
+test('a YAML that cannot be read marks its line ==ERR>; DATA CHANGED keeps the text; CANCEL (PF12) drops it', async () => {
+    const { s, source } = await openEdit()
+    at(s, ROW_FIRST_LINE + 7, 8 + 12, '[3')
+    source.saveAnswer = { ok: false, error: ESdsfError.BAD_REQUEST, detail: 'The YAML cannot be read: unexpected end', errorLine: 8 }
+    await ecommand(s, 'save')
+    assert.match(row(s, ROW_TITLE), /INVALID YAML$/)
+    assert.match(lineRow(s, 7), /^ ==ERR> {3}replicas: \[3/)
+    assert.equal(displayCell(s.terminal.screen, s.terminal.screen.address(ROW_FIRST_LINE + 7, 1)).color, E3270Color.RED)
+    at(s, ROW_FIRST_LINE + 6, 8, 'spec:')
+    await enter(s)
+    assert.match(lineRow(s, 7), /^ 000008/, 'the mark goes with the next Enter')
+    source.saveAnswer = { ok: false, error: ESdsfError.CONFLICT, detail: 'the object has been modified' }
+    await ecommand(s, 'save')
+    assert.match(row(s, ROW_TITLE), /DATA CHANGED$/)
+    assert.equal(s.panel, ESdsfPanel.EDIT)
+    assert.match(lineRow(s, 7), /replicas: \[3/, 'the text is kept')
+    await aid(s, E3270Aid.PF12)
+    assert.equal(s.panel, ESdsfPanel.DA)
+    assert.match(row(s, ROW_TITLE), /CHANGES DISCARDED$/)
+    assert.equal(source.saved.length, 0)
+    await command(s, 'ulog')
+    const log = screenText(s)
+    assert.match(log, /SE {2}shop\/api +INVALID REQUEST/)
+    assert.match(log, /SE {2}shop\/api +DATA CHANGED/)
+    assert.match(log, /SE {2}shop\/api +DISCARDED/)
+})
+
+test('line commands over the numbers: I lines up the cursor, D deletes, CC..CC with A copies; a lone end stays pending', async () => {
+    const { s } = await openEdit()
+    at(s, ROW_FIRST_LINE + 7, 1, 'i')
+    await enter(s)
+    assert.equal(lineRow(s, 8).trimEnd(), ' 000009', 'a blank line after replicas')
+    const screen = s.terminal.screen
+    assert.equal(screen.cursor, screen.address(ROW_FIRST_LINE + 8, 8 + 2), 'the cursor lined up with the line above')
+    type(s, 'paused: true')
+    await enter(s)
+    assert.equal(lineRow(s, 8).trimEnd(), ' 000009   paused: true')
+    at(s, ROW_FIRST_LINE + 8, 1, 'd')
+    await enter(s)
+    assert.equal(lineRow(s, 8).trimEnd(), ' 000009   template:')
+    at(s, ROW_FIRST_LINE + 11, 1, 'cc')
+    await enter(s)
+    assert.match(row(s, ROW_TITLE), /COMMAND PENDING$/)
+    assert.match(lineRow(s, 11), /^ CC +- name: api/, 'pending, in its prefix')
+    assert.equal(displayCell(screen, screen.address(ROW_FIRST_LINE + 11, 1)).color, E3270Color.WHITE)
+    at(s, ROW_FIRST_LINE + 12, 1, 'a')
+    await enter(s)
+    assert.match(row(s, ROW_TITLE), /COMMAND PENDING$/, 'a copy needs both ends: the block is open')
+    at(s, ROW_FIRST_LINE + 12, 1, 'cc')
+    at(s, ROW_FIRST_LINE + 10, 1, 'a')
+    await enter(s)
+    assert.equal(lineRow(s, 11).trimEnd(), ' 000012         - name: api')
+    assert.equal(lineRow(s, 13).trimEnd(), ' 000014         - name: api')
+    at(s, ROW_FIRST_LINE, 1, 'x')
+    await enter(s)
+    assert.match(row(s, ROW_TITLE), /INVALID LINE COMMAND$/)
+    await ecommand(s, 'reset')
+    assert.match(lineRow(s, 0), /^ 000001/)
+})
+
+test('FIND, RFIND (PF5), CHANGE, CHANGE ALL and RCHANGE (PF6); LOCATE, scrolling and PF10/PF11', async () => {
+    const { s } = await openEdit()
+    const screen = s.terminal.screen
+    await ecommand(s, "f 'name: api'")
+    assert.match(row(s, ROW_TITLE), /CHARS 'name: api' FOUND$/)
+    assert.equal(screen.cursor, screen.address(ROW_FIRST_LINE + 3, 8 + 2), 'the cursor on it')
+    await aid(s, E3270Aid.PF5)
+    assert.equal(screen.cursor, screen.address(ROW_FIRST_LINE + 11, 8 + 10))
+    await ecommand(s, "c 'api:2' 'api:3'")
+    assert.match(row(s, ROW_TITLE), /CHARS 'api:2' CHANGED$/)
+    assert.match(lineRow(s, 12), /image: api:3/)
+    await ecommand(s, "c 'name: api' 'name: web' all")
+    assert.equal(lineRow(s, 3).trimEnd(), ' 000004   name: web')
+    assert.match(lineRow(s, 11), /- name: web/)
+    assert.match(lineRow(s, 0), /apiVersion/, 'only what was asked')
+    await aid(s, E3270Aid.PF1)
+    assert.match(row(s, 4), /2 occurrence\(s\) changed/)
+    await ecommand(s, 'c nope x all')
+    assert.match(row(s, ROW_TITLE), /NOT FOUND$/)
+    await ecommand(s, 'c only')
+    assert.match(row(s, ROW_TITLE), /ENTER A CHANGE STRING$/)
+    await ecommand(s, 'l 8')
+    assert.equal(lineRow(s, -1).trimEnd(), ' 000008   replicas: 2', 'line 8 on top, no Top of Data mark')
+    await ecommand(s, 'top')
+    assert.match(row(s, 4), /Top of Data/)
+    await ecommand(s, 'down 3')
+    assert.match(row(s, 4), /^ 000003/)
+    await ecommand(s, 'm', E3270Aid.PF7)
+    assert.match(row(s, 4), /Top of Data/)
+    await ecommand(s, '5', E3270Aid.PF11)
+    assert.match(row(s, ROW_TITLE), /Columns 00006 00077$/)
+    assert.equal(lineRow(s, 0).trimEnd(), ' 000001 rsion: apps/v1')
+    await aid(s, E3270Aid.PF10)
+    assert.match(row(s, ROW_TITLE), /Columns 00001 00072$/)
+    await ecommand(s, 'l x')
+    assert.match(row(s, ROW_TITLE), /INVALID LINE NUMBER$/)
+    await ecommand(s, 'zap')
+    assert.match(row(s, ROW_TITLE), /INVALID COMMAND$/)
+})
+
+test('SE: managed by Helm says so; a bare pod and a Job of its own are NOT EDITABLE; on ST, a CronJob run edits its CronJob', async () => {
+    const o = await openDa([replica('x2kq9', { controllerKind: 'ReplicaSet' }), podOf('debug', { controllerKind: '', controllerName: '' })])
+    o.source.yamlText = YAML
+    o.source.managedBy = 'HELM'
+    np(o.s, 0, 'se')
+    await enter(o.s)
+    assert.match(row(o.s, ROW_TITLE), /MANAGED BY HELM$/)
+    await aid(o.s, E3270Aid.PF3)
+    np(o.s, 1, 'se')
+    await enter(o.s)
+    assert.equal(o.s.panel, ESdsfPanel.DA)
+    assert.match(row(o.s, ROW_TITLE), /NOT EDITABLE$/)
+    const st = await openSt()
+    st.source.yamlText = YAML.replace('Deployment', 'CronJob')
+    np(st.s, 0, 'se')                                  // backup 1, a run of the CronJob backup
+    await enter(st.s)
+    assert.deepEqual(st.source.requests.at(-1), { command: ESdsfCommand.READ_YAML, objectKind: ESdsfObjectKind.CRONJOB, targetNamespace: 'batch', targetName: 'backup' })
+    await aid(st.s, E3270Aid.PF3)
+    np(st.s, 2, 'se')                                  // migrate, a Job of its own
+    await enter(st.s)
+    assert.match(row(st.s, ROW_TITLE), /NOT EDITABLE$/)
+    np(st.s, 4, 'se')                                  // report, a CronJob
+    await enter(st.s)
+    assert.deepEqual(st.source.requests.at(-1), { command: ESdsfCommand.READ_YAML, objectKind: ESdsfObjectKind.CRONJOB, targetNamespace: 'batch', targetName: 'report' })
+})
+
+test('SE that cannot be read stays on the table with why; a 3278-5 edits 124 columns', async () => {
+    const o = await openDa([replica('x2kq9', { controllerKind: 'ReplicaSet' })])
+    o.source.next = { ok: false, error: ESdsfError.NOT_AUTHORIZED, detail: 'no' }
+    np(o.s, 0, 'se')
+    await enter(o.s)
+    assert.equal(o.s.panel, ESdsfPanel.DA)
+    assert.match(row(o.s, ROW_TITLE), /NOT AUTHORIZED$/)
+    const big = await open([replica('x2kq9', { controllerKind: 'ReplicaSet' })], ESdsfMetricsState.AVAILABLE, { rows: 27, cols: 132 })
+    big.source.yamlText = YAML
+    await command(big.s, 'da')
+    np(big.s, 0, 'se')
+    await enter(big.s)
+    assert.match(row(big.s, ROW_TITLE), /Columns 00001 00124$/)
+})
+
+test('the rest of the editor: CLEAR, RETURN, BOTTOM, LEFT/RIGHT by every amount, RFIND and RCHANGE with nothing before, CANCEL unchanged', async () => {
+    const { s, source } = await openEdit()
+    await aid(s, E3270Aid.CLEAR)
+    assert.equal(s.panel, ESdsfPanel.EDIT, 'CLEAR repaints')
+    await ecommand(s, 'rfind')
+    assert.match(row(s, ROW_TITLE), /NO PREVIOUS FIND$/)
+    await aid(s, E3270Aid.PF6)
+    assert.match(row(s, ROW_TITLE), /NO PREVIOUS CHANGE$/)
+    await ecommand(s, 'rchange')
+    assert.match(row(s, ROW_TITLE), /NO PREVIOUS CHANGE$/)
+    await ecommand(s, 'find')
+    assert.match(row(s, ROW_TITLE), /ENTER A FIND STRING$/)
+    await ecommand(s, 'f nowhere')
+    assert.match(row(s, ROW_TITLE), /NOT FOUND$/)
+    await ecommand(s, 'c nowhere x')
+    assert.match(row(s, ROW_TITLE), /NOT FOUND$/)
+    await ecommand(s, "c 'image' 'IMAGE'")
+    await aid(s, E3270Aid.PF6)
+    assert.match(row(s, ROW_TITLE), /NOT FOUND|CHANGED$/)
+    await ecommand(s, 'f replicas')
+    await ecommand(s, 'rfind')
+    assert.match(row(s, ROW_TITLE), /CHARS 'replicas' FOUND$/, 'the only one, round the data and back')
+    await ecommand(s, 'bottom')
+    assert.match(screenText(s), /Bottom of Data/)
+    for (const amount of ['page', 'half', 'data', 'max', '3', 'csr']) {
+        await ecommand(s, `right ${amount}`)
+        await ecommand(s, `left ${amount}`)
+        assert.match(row(s, ROW_TITLE), /Columns 00001 00072$/, amount)
+    }
+    await ecommand(s, 'right wide')
+    assert.match(row(s, ROW_TITLE), /INVALID SCROLL AMOUNT$/)
+    at(s, ROW_COMMAND, 76, 'HALF')
+    await aid(s, E3270Aid.PF8)
+    assert.match(row(s, ROW_COMMAND), /Scroll ===> HALF$/, 'the scroll amount is the editor\'s own')
+    await ecommand(s, 'return')
+    assert.equal(s.panel, ESdsfPanel.DA, 'RETURN is END: changed, it saved first')
+    assert.equal(source.saved.length, 1)
+    np(s, 0, 'se')
+    await enter(s)
+    await ecommand(s, 'cancel')
+    assert.equal(s.panel, ESdsfPanel.DA)
+    assert.doesNotMatch(row(s, ROW_TITLE), /DISCARDED/, 'nothing changed, nothing discarded')
 })

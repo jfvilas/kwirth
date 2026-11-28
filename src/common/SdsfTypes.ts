@@ -21,10 +21,12 @@ export interface ISdsfInstanceConfig {
 }
 
 // ─── Authorisation (SDSF's own RBAC) ──────────────────────────────────────────────────────────────
-// Namespaced with 'sdsf$', the project convention. READ opens the channel and lists pods; CANCEL deletes them.
+// Namespaced with 'sdsf$', the project convention. READ opens the channel and lists pods; CANCEL deletes them;
+// EDIT changes a workload with SE, the ISPF editor.
 export enum ESdsfScope {
     READ = 'sdsf$read',
     CANCEL = 'sdsf$cancel',
+    EDIT = 'sdsf$edit',
     // Kwirth's own, on top of every ladder. ADMIN is what starts, halts and drains a node (INIT's S, Z and P).
     CLUSTER = 'cluster',
     ADMIN = 'admin'
@@ -32,11 +34,12 @@ export enum ESdsfScope {
 
 // The ladder a key is measured against. 'cluster' and 'admin' sit on top, as in every plugin, so an
 // administrator reaches SDSF without being granted its own scopes.
-export const SDSF_SCOPE_LADDER: string[] = ['', ESdsfScope.READ, ESdsfScope.CANCEL, ESdsfScope.CLUSTER, ESdsfScope.ADMIN]
+export const SDSF_SCOPE_LADDER: string[] = ['', ESdsfScope.READ, ESdsfScope.CANCEL, ESdsfScope.EDIT, ESdsfScope.CLUSTER, ESdsfScope.ADMIN]
 
 export const SDSF_SCOPES: IExtensionScope[] = [
     { scope: ESdsfScope.READ,   label: 'SDSF · Read',   description: 'Open SDSF: list pods, browse their logs and describe them' },
-    { scope: ESdsfScope.CANCEL, label: 'SDSF · Cancel', description: 'Cancel pods from SDSF (the C and CA line commands delete them)' }
+    { scope: ESdsfScope.CANCEL, label: 'SDSF · Cancel', description: 'Cancel pods from SDSF (the C and CA line commands delete them)' },
+    { scope: ESdsfScope.EDIT, label: 'SDSF · Edit', description: 'Edit a workload (Deployment, StatefulSet, DaemonSet, CronJob) in the ISPF editor, with SE' }
 ]
 
 // ─── Front ↔ back protocol ────────────────────────────────────────────────────────────────────────
@@ -53,7 +56,9 @@ export enum ESdsfCommand {
     CLASSES = 'classes',       // every PriorityClass, as the JC panel's job classes
     REQUESTS = 'requests',     // the CertificateSigningRequests still pending, as the SR panel's system requests
     QUOTAS = 'quotas',         // every ResourceQuota the key reaches, a row per resource: the RES panel
-    VOLUMES = 'volumes'        // the PersistentVolumes and the claims still waiting for one: the SP panel
+    VOLUMES = 'volumes',       // the PersistentVolumes and the claims still waiting for one: the SP panel
+    READ_YAML = 'readyaml',    // a workload as YAML, as kubectl edit shows it: what SE opens in the editor
+    REPLACE_YAML = 'replaceyaml'  // the edited YAML saved over the workload (a replace, with its resourceVersion)
 }
 
 // What a request's target is. LOG is for pods only; CANCEL for pods, Jobs and CronJobs; DESCRIBE for all of them.
@@ -61,6 +66,10 @@ export enum ESdsfObjectKind {
     POD = 'Pod',
     JOB = 'Job',
     CRONJOB = 'CronJob',
+    // the workloads SE edits, with CRONJOB
+    DEPLOYMENT = 'Deployment',
+    STATEFULSET = 'StatefulSet',
+    DAEMONSET = 'DaemonSet',
     // cluster-scoped: no targetNamespace
     NODE = 'Node',
     PRIORITY_CLASS = 'PriorityClass',
@@ -203,6 +212,7 @@ export enum ESdsfError {
     NOT_AUTHORIZED = 'notauthorized',
     NOT_FOUND = 'notfound',
     BAD_REQUEST = 'badrequest',
+    CONFLICT = 'conflict',     // a replace refused because the object changed since it was read: DATA CHANGED
     FAILED = 'failed'
 }
 
@@ -292,6 +302,7 @@ export interface ISdsfRequest {
     tailLines?: number         // LOG
     force?: boolean            // CANCEL
     nodeAction?: ESdsfNodeAction  // NODE
+    yaml?: string              // REPLACE_YAML: the edited object
 }
 
 export interface ISdsfMessage extends IInstanceMessage, ISdsfRequest {
@@ -318,5 +329,8 @@ export interface ISdsfMessageResponse extends IInstanceMessage {
     requests?: ISdsfSystemRequest[]  // REQUESTS
     quotas?: ISdsfQuotaItem[]  // QUOTAS
     volumes?: ISdsfVolume[]    // VOLUMES
+    yaml?: string              // READ_YAML
+    managedBy?: string         // READ_YAML: who else owns the object (HELM, ARGOCD, FLUX), '' when nobody
+    errorLine?: number         // REPLACE_YAML: the 1-based line the YAML cannot be read at
     evicted?: number           // NODE drain: the evictions the API server accepted
 }
