@@ -28,7 +28,7 @@ const timeOf = (iso?: string): string => {
 
 const Row: React.FC<{ name: string, value?: string | number }> = ({ name, value }) =>
     value === undefined || value === '' ? null :
-        <Stack direction='row' justifyContent='space-between' spacing={1}>
+        <Stack direction='row' spacing={1} sx={{ justifyContent: 'space-between' }}>
             <Typography variant='body2' color='text.secondary'>{name}</Typography>
             <Typography variant='body2' sx={{ textAlign: 'right' }}>{value}</Typography>
         </Stack>
@@ -70,7 +70,7 @@ export const FlightMapTabContent: React.FC<IContentProps> = (props: IContentProp
     // opens the setup first, like the tab menu's Start). The container only centres it in the tab's height.
     if (!data.started) {
         return (
-            <Stack ref={containerRef} alignItems='center' justifyContent='center' sx={{ flex: 1, width: '100%', minHeight: `calc(100vh - ${notStartedTop}px - 8px)`, px: 4 }}>
+            <Stack ref={containerRef} sx={{ alignItems: 'center', justifyContent: 'center', flex: 1, width: '100%', minHeight: `calc(100vh - ${notStartedTop}px - 8px)`, px: 4 }}>
                 <ChannelNotStarted icon={<Box sx={{ display: 'flex', color: 'primary.main' }}>{FlightMapIcon}</Box>} name='Flight Map'
                     hint='Flight Map not started. Start the channel to choose an area and the flights you want to follow.' channelObject={props.channelObject} />
             </Stack>
@@ -101,7 +101,7 @@ export const FlightMapTabContent: React.FC<IContentProps> = (props: IContentProp
 
     return (
         <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', width: '100%', height: `${containerHeight}px`, p: 1, boxSizing: 'border-box' }}>
-            <Stack direction='row' alignItems='center' spacing={1} sx={{ px: 1, pb: 1, flexWrap: 'wrap' }}>
+            <Stack direction='row' spacing={1} sx={{ alignItems: 'center', px: 1, pb: 1, flexWrap: 'wrap' }}>
                 <Chip size='small' label={`${data.aircraft.length} aircraft`} />
                 <Chip size='small' sx={{ bgcolor: WATCHED_COLOR, color: '#fff' }} label={`${watchedAircraft.length}/${watch.length} followed`} />
                 <Chip size='small' variant='outlined' label={`Every ${instanceConfig?.intervalSec ?? '-'} s`} />
