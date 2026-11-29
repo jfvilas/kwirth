@@ -1,6 +1,6 @@
 # PLAN — Webamp Plugin
 
-## Estado: ✅ CERRADO (0.1.1, 2026-10-07)
+## Estado: ✅ CERRADO (0.1.1, 2026-10-07) · última publicada 0.1.5 (2026-11-29: el reproductor se queda dentro de una ventana de KubernetesXP y la sigue)
 
 Publicado como OSS: `@jfvilas/kwirth-plugin-webamp@0.1.1` y su guía `@jfvilas/kwirth-docs-webamp@0.1.1`,
 desde github.com/jfvilas/kwirth y su marketplace. Ver S7.
