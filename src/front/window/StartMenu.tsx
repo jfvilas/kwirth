@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { IMenuItem, PopupMenu } from '../luna/LunaControls'
-import { ComputerIcon, ControlPanelIcon, GreenArrow, HelpIcon, KubernetesLogo, LogOffIcon, NotepadIcon, RunIcon, TurnOffIcon, UsersIcon, WindowIcon } from '../luna/LunaIcons'
+import { ComputerIcon, ControlPanelIcon, GreenArrow, HelpIcon, KubernetesLogo, LogOffIcon, NotepadIcon, RunIcon, TerminalIcon, TurnOffIcon, UsersIcon, WindowIcon } from '../luna/LunaIcons'
 
 export interface IStartMenuProps {
     userName: string
@@ -8,6 +8,7 @@ export interface IStartMenuProps {
     canTurnOff: boolean                // the core lends stopChannel
     onTaskManager: () => void
     onNotepad: () => void
+    onTerminal?: () => void            // absent: SDSF is not installed, the 3270 Terminal is shown disabled
     onMyCluster: () => void            // the Task Manager on Performance
     onMyNamespaces: () => void         // the Task Manager on Users
     onControlPanel: () => void
@@ -26,8 +27,9 @@ export const StartMenu: React.FC<IStartMenuProps> = (props) => {
     const [allPrograms, setAllPrograms] = useState(false)
     const choose = (action: () => void) => () => { props.onClose(); action() }
 
-    const program = (icon: JSX.Element, name: string, line: string, onClick: () => void, testId: string) =>
-        <div className='tl-sm-item tl-sm-program' role='menuitem' aria-label={name} data-testid={testId} onClick={choose(onClick)}>
+    const program = (icon: JSX.Element, name: string, line: string, onClick: (() => void) | undefined, testId: string) =>
+        <div className={'tl-sm-item tl-sm-program' + (onClick ? '' : ' tl-disabled')} role='menuitem' aria-label={name} aria-disabled={!onClick}
+            data-testid={testId} onClick={onClick ? choose(onClick) : undefined}>
             <span className='tl-sm-big'>{icon}</span>
             <span><b>{name}</b><br /><span className='tl-sm-line'>{line}</span></span>
         </div>
@@ -41,7 +43,8 @@ export const StartMenu: React.FC<IStartMenuProps> = (props) => {
 
     const programs: IMenuItem[] = [
         { label: 'Task Manager', onClick: choose(props.onTaskManager) },
-        { label: 'Notepad', onClick: choose(props.onNotepad) }
+        { label: 'Notepad', onClick: choose(props.onNotepad) },
+        { label: '3270 Terminal', disabled: !props.onTerminal, onClick: props.onTerminal && choose(props.onTerminal) }
     ]
 
     return (
@@ -54,6 +57,7 @@ export const StartMenu: React.FC<IStartMenuProps> = (props) => {
                 <div className='tl-sm-left'>
                     {program(<WindowIcon />, 'Task Manager', 'Processes and performance', props.onTaskManager, 'tl-sm-taskmanager')}
                     {program(<NotepadIcon />, 'Notepad', 'Logs and YAML', props.onNotepad, 'tl-sm-notepad')}
+                    {program(<TerminalIcon />, '3270 Terminal', props.onTerminal ? 'SDSF on the cluster' : 'Needs SDSF installed', props.onTerminal, 'tl-sm-terminal')}
                     <div className='tl-sm-fill' />
                     <div className='tl-sm-sep' />
                     <div className={'tl-sm-item tl-sm-all' + (allPrograms ? ' tl-open' : '')} role='menuitem' aria-label='All Programs'

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { ETasklistCommand, ITasklistMessageResponse, ITasklistNode, ITasklistProcess, ITasklistRequest, ITasklistSnapshot } from '../src/common/TasklistTypes'
 import { cpuColumn, cpuTime, kilobytes, kilobytesBare, linkSpeed, megabytes, meterBytes, networkScale, percent, utilisation } from '../src/front/Format'
 import { DEFAULT_COLUMNS, HISTORY_POINTS, networkUtilisation, TasklistSession } from '../src/front/TasklistSession'
-import { CONTROL_PANEL_WINDOW, EProcessColumn, ETasklistTab, EUpdateSpeed, TASK_MANAGER_WINDOW } from '../src/front/TasklistSessionTypes'
+import { CONTROL_PANEL_WINDOW, EArrange, EProcessColumn, ETasklistTab, EUpdateSpeed, TASK_MANAGER_WINDOW } from '../src/front/TasklistSessionTypes'
 import { IDLE_UID, idleProcess, visibleProcesses } from '../src/front/window/ProcessesTab'
 import { performanceFigures } from '../src/front/window/PerformanceTab'
 import { applicationKey, statusOf } from '../src/front/window/ApplicationsTab'
@@ -305,6 +305,42 @@ test('the Control Panel: closed at first; Start opens it in front, once; its clo
     assert.deepEqual(s.zOrder, [TASK_MANAGER_WINDOW])
     s.openControlPanel()
     assert.deepEqual([s.controlPanel.x, s.controlPanel.y], [5, 6])
+    s.dispose()
+})
+
+test('Show Desktop minimises what is shown and brings it back; Cascade and Tile lay out the shown windows', () => {
+    const s = withTaskManager()
+    const n = s.openNotepad('a', '', false, false)
+    s.openControlPanel()
+    s.setFrame(CONTROL_PANEL_WINDOW, { minimized: true })
+    s.showDesktop()
+    assert.equal(s.taskManager.minimized, true)
+    assert.equal(s.frameOf(n)?.minimized, true)
+    assert.equal(s.activeWindow(), undefined)
+    // a second time: the two it hid, and not the Control Panel, minimised before
+    s.showDesktop()
+    assert.equal(s.taskManager.minimized, false)
+    assert.equal(s.frameOf(n)?.minimized, false)
+    assert.equal(s.controlPanel.minimized, true)
+    // something activated in between forgets what Show Desktop hid
+    s.showDesktop()
+    s.activate(n)
+    s.showDesktop()
+    assert.equal(s.frameOf(n)?.minimized, true)
+    s.showDesktop()
+    assert.equal(s.taskManager.minimized, true)
+    // the layouts, over what is shown
+    s.activate(TASK_MANAGER_WINDOW)
+    s.activate(n)
+    s.setFrame(TASK_MANAGER_WINDOW, { maximized: true })
+    s.arrange(EArrange.TILE_VERTICAL, 1000, 600, () => [500, 400])
+    assert.equal(s.taskManager.maximized, false)
+    assert.deepEqual([s.taskManager.x, s.taskManager.width, s.frameOf(n)?.x, s.frameOf(n)?.width], [0, 500, 500, 500])
+    s.arrange(EArrange.TILE_HORIZONTAL, 1000, 600, () => [500, 400])
+    assert.deepEqual([s.taskManager.y, s.taskManager.height, s.frameOf(n)?.y], [0, 300, 300])
+    s.arrange(EArrange.CASCADE, 1000, 600, () => [500, 400])
+    assert.deepEqual([s.taskManager.x, s.taskManager.y, s.frameOf(n)?.x, s.frameOf(n)?.y, s.frameOf(n)?.width], [20, 16, 46, 42, 500])
+    assert.equal(s.controlPanel.x, undefined)
     s.dispose()
 })
 

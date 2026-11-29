@@ -15,8 +15,11 @@ import { AboutDialog, AboutKubernetesXPDialog, CreateNewTaskDialog, INewTask, Pr
 import { NotepadWindow } from './NotepadWindow'
 import { LunaWindow } from '../luna/LunaWindow'
 import { CONTROL_PANEL_WINDOW, TASK_MANAGER_WINDOW } from '../TasklistSessionTypes'
-import { ControlPanelWindow } from './ControlPanelWindow'
-import { NORMAL_HEIGHT, NORMAL_WIDTH } from './Placement'
+import { CONTROL_PANEL_HEIGHT, CONTROL_PANEL_WIDTH, ControlPanelWindow } from './ControlPanelWindow'
+import { SDSF_CHANNEL, TERMINAL_HEIGHT, TERMINAL_WIDTH, TerminalWindow } from './TerminalWindow'
+import { TERMINAL_WINDOW } from '../TasklistSessionTypes'
+import type { IChannelObject } from '@kwirthmagnify/kwirth-common-front'
+import { NORMAL_HEIGHT, NORMAL_WIDTH, NOTEPAD_HEIGHT, NOTEPAD_WIDTH } from './Placement'
 
 const TABS = [
     { id: ETasklistTab.APPLICATIONS, label: 'Applications' },
@@ -37,10 +40,11 @@ export interface ITaskManagerWindowProps {
     width: number
     height: number
     userName: string               // Kwirth's user, at the top of the Start menu
+    host: IChannelObject           // KubernetesXP's own channelObject: what the 3270 Terminal runs SDSF with
     onTurnOff?: () => void         // stops the channel (the core's stopChannel); absent: Turn Off Computer is disabled
 }
 
-export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, width, height, userName, onTurnOff }) => {
+export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, width, height, userName, host, onTurnOff }) => {
     const [dialog, setDialog] = useState<JSX.Element>()
     const [contextMenu, setContextMenu] = useState<IContextMenuState>()
     const rootRef = useRef<HTMLDivElement>(null)
@@ -273,7 +277,8 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
         const root = rootRef.current
         if (!root) return
         const key = (e: KeyboardEvent) => {
-            if (e.key === 'F5') { e.preventDefault(); void session.refresh() }
+            // the Task Manager's own key: in the 3270 Terminal, F5 is SDSF's
+            if (e.key === 'F5' && session.activeWindow() === TASK_MANAGER_WINDOW) { e.preventDefault(); void session.refresh() }
         }
         root.addEventListener('keydown', key)
         return () => root.removeEventListener('keydown', key)
@@ -334,6 +339,8 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
                     </div>
                 </div>
             </LunaWindow>}
+            {session.terminal.open && <TerminalWindow session={session} host={host} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight}
+                zIndex={zIndexOf(TERMINAL_WINDOW)} />}
             {session.controlPanelOpen && <ControlPanelWindow session={session} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight}
                 zIndex={zIndexOf(CONTROL_PANEL_WINDOW)} />}
             {session.notepads.map(n => (
@@ -342,7 +349,15 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
             {/* the Task Manager's dialogs: modal over the desktop, the taskbar left free */}
             {dialog}
             </div>
-            <Taskbar session={session} userName={userName} onRun={newTask}
+            <Taskbar session={session} userName={userName} onRun={newTask} canTerminal={!!host.frontChannels?.has(SDSF_CHANNEL)}
+                onArrange={how => session.arrange(how, deskWidth, deskHeight, id => {
+                    switch (id) {
+                        case TASK_MANAGER_WINDOW: return [NORMAL_WIDTH, NORMAL_HEIGHT]
+                        case TERMINAL_WINDOW: return [TERMINAL_WIDTH, TERMINAL_HEIGHT]
+                        case CONTROL_PANEL_WINDOW: return [CONTROL_PANEL_WIDTH, CONTROL_PANEL_HEIGHT]
+                        default: return [NOTEPAD_WIDTH, NOTEPAD_HEIGHT]
+                    }
+                })}
                 onAbout={() => setDialog(<AboutKubernetesXPDialog cluster={session.cluster} onClose={close} />)}
                 onTurnOff={onTurnOff && (() => setDialog(<MessageBox title='Turn Off Computer' icon={<WarningIcon />} testId='tl-turn-off'
                     lines={['KubernetesXP will be turned off: the channel stops, and its windows close.', 'Start the channel again to turn it back on.']}

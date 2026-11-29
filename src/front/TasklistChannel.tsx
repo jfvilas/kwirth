@@ -19,7 +19,8 @@ export class TasklistChannel implements IChannel {
         clusterUrl: true,
         clusterInfo: false,
         exit: false,
-        frontChannels: false,
+        // the channels the core lends: the 3270 Terminal runs SDSF inside (D25)
+        frontChannels: true,
         backChannels: false,
         metrics: false,
         notifier: true,

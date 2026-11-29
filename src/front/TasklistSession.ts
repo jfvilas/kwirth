@@ -1,6 +1,8 @@
 import { ETasklistCommand, ITasklistMessageResponse, ITasklistNode, ITasklistRequest, ITasklistSnapshot } from '../common/TasklistTypes'
 import { ITasklistDataSource } from './TasklistBackSource'
-import { EProcessColumn, ETasklistTab, EUpdateSpeed, CONTROL_PANEL_WINDOW, INotepadWindow, ITasklistSession, IWindowFrame, TASK_MANAGER_WINDOW, UPDATE_SPEED_MS } from './TasklistSessionTypes'
+import { EArrange, EProcessColumn, ETasklistTab, EUpdateSpeed, CONTROL_PANEL_WINDOW, INotepadWindow, ITasklistSession, ITerminalConnect, ITerminalWindow, IWindowFrame, TASK_MANAGER_WINDOW, TERMINAL_WINDOW, UPDATE_SPEED_MS } from './TasklistSessionTypes'
+// type only: the session runs in the tests without Kwirth's front; the window makes the embedded channel
+import type { EmbeddedChannel } from './EmbeddedChannel'
 
 // How many points each graph keeps: what fits across the widest history box, as XP keeps.
 export const HISTORY_POINTS = 120
@@ -66,6 +68,9 @@ export class TasklistSession {
     // the Control Panel: closed until Start opens it
     controlPanel: IWindowFrame = { maximized: false, minimized: false }
     controlPanelOpen = false
+    // the 3270 Terminal (D25): closed until Start opens it; the SDSF it runs, while it is connected
+    terminal: ITerminalWindow = { frame: { maximized: false, minimized: false }, open: false }
+    terminalSession?: EmbeddedChannel
     notepads: INotepadWindow[] = []
     zOrder: string[] = []
     private notepadSequence = 0
@@ -84,7 +89,8 @@ export class TasklistSession {
         return () => { this.listeners.delete(listener) }
     }
 
-    private changed = (): void => {
+    // what changed is the session's to say; an embedded channel's repaint comes through here too
+    changed = (): void => {
         for (const listener of this.listeners) listener()
     }
 
@@ -98,6 +104,9 @@ export class TasklistSession {
     }
 
     dispose = (): void => {
+        // the SDSF the terminal runs goes with the desktop: its socket would stay open otherwise
+        this.terminalSession?.stop()
+        this.terminalSession = undefined
         this.disposed = true
         if (this.timer) clearTimeout(this.timer)
         this.timer = undefined
@@ -176,6 +185,7 @@ export class TasklistSession {
         switch (id) {
             case TASK_MANAGER_WINDOW: return this.taskManagerOpen ? this.taskManager : undefined
             case CONTROL_PANEL_WINDOW: return this.controlPanelOpen ? this.controlPanel : undefined
+            case TERMINAL_WINDOW: return this.terminal.open ? this.terminal.frame : undefined
             default: return this.notepads.find(n => n.id === id)?.frame
         }
     }
@@ -194,6 +204,7 @@ export class TasklistSession {
     }
 
     activate = (id: string): void => {
+        this.hiddenByShowDesktop = []
         if (this.zOrder[this.zOrder.length - 1] === id && this.frameOf(id)?.minimized === false) return
         this.setFrame(id, { minimized: false })
     }
@@ -202,6 +213,58 @@ export class TasklistSession {
     toggleFromTaskbar = (id: string): void => {
         if (this.activeWindow() === id) this.setFrame(id, { minimized: true })
         else this.activate(id)
+    }
+
+    /*
+        Show Desktop (Quick Launch, the taskbar's menu): every window minimised; a second time, the ones it minimised
+        come back, in their order. Anything opened or restored in between forgets the first click, as XP does.
+    */
+    private hiddenByShowDesktop: string[] = []
+    showDesktop = (): void => {
+        const visible = this.zOrder.filter(id => this.frameOf(id)?.minimized === false)
+        if (visible.length === 0 && this.hiddenByShowDesktop.length > 0) {
+            for (const id of this.hiddenByShowDesktop) {
+                const frame = this.frameOf(id)
+                if (frame) frame.minimized = false
+            }
+            this.hiddenByShowDesktop = []
+        }
+        else {
+            for (const id of visible) this.frameOf(id)!.minimized = true
+            this.hiddenByShowDesktop = visible
+        }
+        this.changed()
+    }
+
+    /*
+        Cascade Windows and Tile Windows (the taskbar's menu), over the windows that are shown. Cascade: each one
+        down and right of the one behind it, at its first size. Tile: side by side (vertically) or one above the
+        other (horizontally), sharing the desktop. Maximised ones are restored first.
+    */
+    arrange = (how: EArrange, desktopWidth: number, desktopHeight: number, sizeOf: (id: string) => [number, number]): void => {
+        const shown = this.zOrder.filter(id => this.frameOf(id)?.minimized === false)
+        shown.forEach((id, i) => {
+            const frame = this.frameOf(id)!
+            frame.maximized = false
+            switch (how) {
+                case EArrange.CASCADE: {
+                    const [w, h] = sizeOf(id)
+                    Object.assign(frame, { x: 20 + i * 26, y: 16 + i * 26, width: Math.min(w, desktopWidth), height: Math.min(h, desktopHeight) })
+                    break
+                }
+                case EArrange.TILE_VERTICAL: {
+                    const w = Math.floor(desktopWidth / shown.length)
+                    Object.assign(frame, { x: i * w, y: 0, width: w, height: desktopHeight })
+                    break
+                }
+                case EArrange.TILE_HORIZONTAL: {
+                    const h = Math.floor(desktopHeight / shown.length)
+                    Object.assign(frame, { x: 0, y: i * h, width: desktopWidth, height: h })
+                    break
+                }
+            }
+        })
+        this.changed()
     }
 
     // Its close button: the window goes, and the snapshots stop until it is opened again.
@@ -241,6 +304,43 @@ export class TasklistSession {
     closeControlPanel = (): void => {
         this.controlPanelOpen = false
         this.zOrder = this.zOrder.filter(w => w !== CONTROL_PANEL_WINDOW)
+        this.changed()
+    }
+
+    // Start → 3270 Terminal: in front if it is open; opened, not connected, if not.
+    openTerminal = (): void => {
+        if (this.terminal.open) {
+            this.activate(TERMINAL_WINDOW)
+            return
+        }
+        this.terminal.open = true
+        this.terminal.frame.minimized = false
+        this.zOrder = [...this.zOrder, TERMINAL_WINDOW]
+        this.changed()
+    }
+
+    // Closing the terminal ends its session first.
+    closeTerminal = (): void => {
+        this.disconnectTerminal()
+        this.terminal.open = false
+        this.zOrder = this.zOrder.filter(w => w !== TERMINAL_WINDOW)
+        this.changed()
+    }
+
+    // Session → Connect: SDSF started inside the terminal, with the model and display chosen.
+    connectTerminal = async (session: EmbeddedChannel, connect: ITerminalConnect): Promise<void> => {
+        this.disconnectTerminal()
+        this.terminal.connect = connect
+        this.terminalSession = session
+        this.changed()
+        await session.start({ ...connect })
+        this.changed()
+    }
+
+    // Session → Disconnect: SDSF stopped, its socket closed.
+    disconnectTerminal = (): void => {
+        this.terminalSession?.stop()
+        this.terminalSession = undefined
         this.changed()
     }
 
