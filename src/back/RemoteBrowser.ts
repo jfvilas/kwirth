@@ -15,7 +15,8 @@ import type { ITasklistClusterInfo } from './index'
     BROWSER_IDLE_MS without use.
 */
 export const BROWSER_NAMESPACE = 'kubernetesxp-browsers'
-export const BROWSER_IMAGE = 'jfvilas/kubernetesxp-browser:0.2.0'
+// on Docker Hub, under the jfvilas@outlook.com account (its namespace is jfvilasoutlook)
+export const BROWSER_IMAGE = 'jfvilasoutlook/kubernetesxp-browser:0.2.0'
 export const BROWSER_CONTAINER = 'browser'
 // the slots the windows are placed in (the image's display: 3x3 of them, and a strip below for Chromium's own window)
 export const BROWSER_SLOT_WIDTH = 2560

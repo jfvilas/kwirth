@@ -242,7 +242,10 @@ conservan la pestaña activa, el orden, las columnas, la selección y la histori
   pod **vive entre usos** y se borra tras ~8 h sin usarse; **sin PVC** (el perfil se pierde si se borra el pod). El
   tráfico VNC va por el WebSocket de Kwirth (el navegador del usuario no ve el pod). NetworkPolicy: el pod solo sale
   a internet. Scope nuevo `tasklist$browser`. La imagen se prueba en k3d (`k3d image import`) y **solo se publica en
-  Docker Hub (`jfvilas/kubernetesxp-browser`) cuando el usuario lo diga**.
+  Docker Hub cuando el usuario lo diga**. Publicada el 2026-11-29 como **`jfvilasoutlook/kubernetesxp-browser:0.2.0`**:
+  `jfvilas` en Docker Hub es una cuenta de una empresa anterior del usuario, sin acceso; la suya es la de
+  `jfvilas@outlook.com`, cuyo namespace es `jfvilasoutlook`. La 0.2.1 del plugin salió apuntando a `jfvilas/…` (que
+  no existe): la 0.2.2 corrige la imagen.
   Cómo quedó (2026-11-29): el back llega al pod **solo por exec** (API de Kubernetes, funciona con el back dentro o
   fuera del cluster y sin meter `client-node` en el bundle): `socat` para el VNC (en base64 por el WebSocket del canal;
   noVNC 1.4.0 en el front con un "socket" propio, `ChannelSocket`), la DevTools de Chromium para navegar
