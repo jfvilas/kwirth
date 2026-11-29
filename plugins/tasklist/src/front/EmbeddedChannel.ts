@@ -39,17 +39,46 @@ export class EmbeddedChannel {
             // the terminal fills its box: the box it is drawn in makes the 'fixed' of full screen its own (see the CSS)
             isFullscreen: true
         } as IChannelObject
+        /*
+            What the channel asks for, lent from what the core gave KubernetesXP's own tab, as the core lends it to a
+            tab (App.tsx): KubernetesXP asks for all of it (but Exit) so as to have it to lend.
+        */
         const requirements = channel.requirements
-        if (requirements.notifier) this.channelObject.notify = host.notify
-        if (requirements.accessString) this.channelObject.accessString = host.accessString
+        const co = this.channelObject
+        co.kwirthVersion = host.kwirthVersion
+        co.userName = host.userName
+        if (requirements.notifier) co.notify = host.notify
+        if (requirements.accessString) co.accessString = host.accessString
         // read through to KubernetesXP's own channelObject: the core keeps its route ticket current
-        if (requirements.clusterUrl) Object.defineProperty(this.channelObject, 'clusterUrl', { configurable: true, enumerable: true, get: () => host.clusterUrl })
+        if (requirements.clusterUrl) Object.defineProperty(co, 'clusterUrl', { configurable: true, enumerable: true, get: () => host.clusterUrl })
+        if (requirements.clusterInfo) co.clusterInfo = host.clusterInfo
+        if (requirements.metrics) co.metricsList = host.metricsList
+        if (requirements.frontChannels) co.frontChannels = host.frontChannels
+        if (requirements.backChannels) co.backChannels = host.backChannels
+        if (requirements.notifications) co.notifications = host.notifications
+        if (requirements.palette) co.setPalette = host.setPalette
+        if (requirements.openManager) co.openManager = host.openManager
+        if (requirements.clusterManagement) co.clusters = host.clusters
+        if (requirements.multiCluster) co.getClusters = host.getClusters
+        if (requirements.userSettings) {
+            co.readChannelUserPreferences = host.readChannelUserPreferences
+            co.writeChannelUserPreferences = host.writeChannelUserPreferences
+        }
     }
 
     // Init, then the websocket and, once it is open, the START with the setup's answer as the instance's config.
-    start = async (instanceConfig: object): Promise<void> => {
-        await this.channel.initChannel(this.channelObject)
+    // The channel's own init, once: what its setup dialog reads (its defaults) is there after it.
+    private initialised?: Promise<boolean>
+    init = (): Promise<boolean> => {
+        if (!this.initialised) this.initialised = this.channel.initChannel(this.channelObject)
+        return this.initialised
+    }
+
+    // config: the channel's config as its setup left it (channelSettings.channelConfig), when it has a setup.
+    start = async (instanceConfig: object, config?: object): Promise<void> => {
+        await this.init()
         this.channelObject.instanceConfig = instanceConfig
+        if (config !== undefined) this.channelObject.config = config
         const ws = new WebSocket(this.host.clusterUrl ?? '')
         this.ws = ws
         if (this.channel.requirements.webSocket) this.channelObject.webSocket = ws

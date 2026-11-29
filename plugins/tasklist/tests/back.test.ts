@@ -327,10 +327,11 @@ test('channel data: a cluster channel, the metrics provider as a soft dependency
     assert.equal(d.cluster, true)
     assert.equal(d.resourced, false)
     assert.deepEqual(c.requirements.providers, ['metrics'])
-    assert.ok(c.getChannelScopeLevel('tasklist$read') < c.getChannelScopeLevel('tasklist$end'))
+    assert.ok(c.getChannelScopeLevel('tasklist$read') < c.getChannelScopeLevel('tasklist$browser'))
+    assert.ok(c.getChannelScopeLevel('tasklist$browser') < c.getChannelScopeLevel('tasklist$end'))
     assert.ok(c.getChannelScopeLevel('tasklist$end') < c.getChannelScopeLevel('cluster'))
     assert.ok(c.getChannelScopeLevel('cluster') < c.getChannelScopeLevel('admin'))
-    assert.deepEqual(c.getScopeCatalog().map(s => s.scope), ['tasklist$read', 'tasklist$end'])
+    assert.deepEqual(c.getScopeCatalog().map(s => s.scope), ['tasklist$read', 'tasklist$browser', 'tasklist$end'])
 })
 
 test('the door: no tasklist$read, no instance, and the signal says why; with it, metrics are subscribed', async () => {

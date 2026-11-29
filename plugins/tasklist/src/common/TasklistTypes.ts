@@ -6,16 +6,19 @@ import { IInstanceMessage, IExtensionScope } from '@kwirthmagnify/kwirth-common'
 // creates new tasks (pods). Log Off (deleting a namespace) and Shut Down (a node) are for 'admin' alone.
 export enum ETasklistScope {
     READ = 'tasklist$read',
+    // the remote Web Browser (D33): a pod of its own for the user, with Chromium, that goes out to the internet
+    BROWSER = 'tasklist$browser',
     END = 'tasklist$end',
     // Kwirth's own, on top of every ladder, so an administrator reaches the Task Manager without its own scopes.
     CLUSTER = 'cluster',
     ADMIN = 'admin'
 }
 
-export const TASKLIST_SCOPE_LADDER: string[] = ['', ETasklistScope.READ, ETasklistScope.END, ETasklistScope.CLUSTER, ETasklistScope.ADMIN]
+export const TASKLIST_SCOPE_LADDER: string[] = ['', ETasklistScope.READ, ETasklistScope.BROWSER, ETasklistScope.END, ETasklistScope.CLUSTER, ETasklistScope.ADMIN]
 
 export const TASKLIST_SCOPES: IExtensionScope[] = [
     { scope: ETasklistScope.READ, label: 'KubernetesXP · Read', description: 'Open KubernetesXP and its Task Manager: see the processes (pods), applications (Deployments), performance, networking and users (namespaces), and read the processes\' logs' },
+    { scope: ETasklistScope.BROWSER, label: 'KubernetesXP · Web Browser', description: 'Use the Web Browser and the web applications: a Chromium of the user\'s own runs in a pod of the cluster (namespace kubernetesxp-browsers) and goes out to the internet' },
     { scope: ETasklistScope.END, label: 'KubernetesXP · End', description: 'End, restart and edit processes (delete, replace or change pods), end process trees (delete their controllers), end and edit tasks (Deployments, StatefulSets, DaemonSets) and run new tasks (create pods)' }
 ]
 
@@ -31,7 +34,26 @@ export enum ETasklistCommand {
     LOG = 'log',                           // a container's log, read once (View Log)
     RESTART_PROCESS = 'restartprocess',    // replace a pod: its controller makes another, or a bare one is recreated
     GET_YAML = 'getyaml',                  // a pod or an application as YAML, to edit (Edit)
-    APPLY_YAML = 'applyyaml'               // the edited YAML, replacing the object
+    APPLY_YAML = 'applyyaml',              // the edited YAML, replacing the object
+    // the remote Web Browser (D33), on the user's own browser pod
+    BROWSER_OPEN = 'browseropen',          // the pod made (if it is not there) and waited for, and the window's Chromium window
+    BROWSER_CONNECT = 'browserconnect',    // its screen's VNC stream opened: what it sends comes as BROWSER_DATA
+    BROWSER_INPUT = 'browserinput',        // bytes of the VNC stream, from the window to the pod
+    BROWSER_DISCONNECT = 'browserdisconnect',
+    BROWSER_NAVIGATE = 'browsernavigate',  // an address, to load
+    BROWSER_KEY = 'browserkey',            // Back, Forward, Refresh
+    BROWSER_STATE = 'browserstate',        // the page shown: its address and title
+    BROWSER_RESIZE = 'browserresize',      // the window's page made the XP window's size
+    BROWSER_CLOSE = 'browserclose',        // the window closed by the user; the last one, the pod deleted
+    BROWSER_DATA = 'browserdata',          // back → front, unasked: bytes of a VNC stream
+    BROWSER_CLOSED = 'browserclosed'       // back → front, unasked: a VNC stream ended
+}
+
+// The browser's buttons that are keys to Chromium (D33)
+export enum EBrowserKey {
+    BACK = 'back',
+    FORWARD = 'forward',
+    RELOAD = 'reload'
 }
 
 // What Edit and End Task act on besides a pod: the controllers an application can be.
@@ -142,6 +164,13 @@ export interface ITasklistRequest {
     shutDown?: EShutDownAction     // SHUT_DOWN
     containerName?: string         // LOG
     tailLines?: number             // LOG: how many of the last lines
+    window?: string                // the browser commands but INPUT and DISCONNECT: the XP window (the Web Browser's, a PWA's)
+    stream?: string                // BROWSER_CONNECT, BROWSER_INPUT, BROWSER_DISCONNECT: the window's VNC stream, its own id
+    vnc?: string                   // BROWSER_INPUT: the bytes, in base64
+    url?: string                   // BROWSER_OPEN (its first page, when it is new), BROWSER_NAVIGATE: http or https only
+    browserKey?: EBrowserKey       // BROWSER_KEY
+    width?: number                 // BROWSER_OPEN, BROWSER_RESIZE: the window's page, in pixels
+    height?: number
 }
 
 /*
@@ -168,4 +197,8 @@ export interface ITasklistMessageResponse extends IInstanceMessage {
     isAdmin?: boolean              // SNAPSHOT: Log Off and Shut Down
     lines?: string[]               // LOG
     yaml?: string                  // GET_YAML
+    stream?: string                // BROWSER_DATA, BROWSER_CLOSED: whose VNC stream
+    vnc?: string                   // BROWSER_DATA: the bytes, in base64
+    url?: string                   // BROWSER_STATE: the page's address
+    title?: string                 // BROWSER_STATE: the page's title
 }

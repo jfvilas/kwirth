@@ -74,7 +74,7 @@ const frontCtx = await esbuild.context({
     format: 'iife',
     outfile: 'dist/front.js',
     plugins: [kwirthGlobalsPlugin],
-    loader: { '.tsx': 'tsx', '.ts': 'ts', '.ttf': 'dataurl' },
+    loader: { '.tsx': 'tsx', '.ts': 'ts', '.ttf': 'dataurl', '.svg': 'dataurl' },
     jsx: 'transform',
     jsxFactory: 'React.createElement',
     jsxFragment: 'React.Fragment',

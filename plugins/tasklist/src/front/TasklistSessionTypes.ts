@@ -40,23 +40,73 @@ export enum EProcessColumn {
 // ─── the desktop's windows ────────────────────────────────────────────────────────────────────────
 
 export const TASK_MANAGER_WINDOW = 'taskmanager'
-
-// The taskbar's menu: how the shown windows are laid out.
-export enum EArrange {
-    CASCADE = 'cascade',
-    TILE_HORIZONTAL = 'tilehorizontal',
-    TILE_VERTICAL = 'tilevertical'
-}
 export const CONTROL_PANEL_WINDOW = 'controlpanel'
 export const TERMINAL_WINDOW = 'terminal'
+export const TN5250_WINDOW = 'tn5250'
+export const RECYCLE_BIN_WINDOW = 'recyclebin'
+
+/*
+    What the Recycle Bin holds (D32): what was deleted from KubernetesXP in this session — End Process, End Process
+    Tree, End Task —, to be looked at. Nothing deleted in Kubernetes comes back, so it is never restored.
+*/
+export interface IRecycledItem {
+    name: string                // the pod's, or its controller's
+    kind: string                // Pod, Deployment, StatefulSet, DaemonSet...
+    namespace: string           // its "Original Location"
+    deleted: Date
+}
 
 /*
     What Session → Connect of the 3270 Terminal asks (D25): the model and the display, with the very values SDSF reads
     from its instanceConfig (ESdsfModel, EDisplay). A plugin cannot import another's types, so they are copied here.
 */
 export interface ITerminalConnect {
-    model: 'model2' | 'model3' | 'model5'       // 3278-2 24x80, 3278-3 32x80, 3278-5 27x132
+    // 3270 (SDSF's ESdsfModel): 3278-2 24x80, 3278-3 32x80, 3278-5 27x132 · 5250 (WRKACTJOB's EWrkModel): 24x80, 27x132
+    model: 'model2' | 'model3' | 'model5' | '24x80' | '27x132'
     display: 'color' | 'green'                  // a 3279 in colour or a 3278 in green phosphor
+}
+
+// Where the user left a desktop icon (D34): its top left corner on the desktop, in pixels.
+export interface IDesktopIconPosition {
+    x: number
+    y: number
+}
+
+// What KubernetesXP keeps in the user's Kwirth preferences: their programs (D28) and where their icons are (D34).
+export interface ITasklistPreferences {
+    pwas: IPwaApp[]
+    icons: Record<string, IDesktopIconPosition>     // by icon id (the Recycle Bin's: RECYCLE_BIN_WINDOW)
+}
+
+// A PWA the user added in Add or Remove Programs (D28): a program of their own, kept in their Kwirth preferences.
+export interface IPwaApp {
+    id: string
+    name: string
+    url: string
+}
+
+/*
+    The browser window (D28, D33): the user's remote Chromium (one screen: the Web Browser and the PWAs share it), with
+    the browser's bars, or showing a PWA, with only its page. Back, Forward and Refresh are Chromium's own.
+*/
+export interface IBrowserWindow {
+    id: string
+    url: string                                 // the page shown, as Chromium last said (or as asked for)
+    title: string                               // its title, as Chromium last said
+    frame: IWindowFrame                         // where it is on the desktop, as every window
+    pwa?: IPwaApp                               // set: showing a PWA, without the browser's bars
+}
+
+/*
+    A program of another plugin run in a window of its own (D31): the ZX Spectrum, the games. One window per program;
+    it is started once its own setup (if it has one) is answered. The channel it runs is kept apart, in the session.
+*/
+export interface IProgramWindow {
+    id: string
+    channelId: string
+    title: string
+    frame: IWindowFrame
+    started: boolean
 }
 
 // The 3270 Terminal on the desktop: where it is, whether it is open, and the SDSF session it holds.

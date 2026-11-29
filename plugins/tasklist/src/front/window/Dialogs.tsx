@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { EShutDownAction, ITasklistNode, ITasklistProcess, ITasklistUser } from '../../common/TasklistTypes'
-import { EProcessColumn } from '../TasklistSessionTypes'
+import { EProcessColumn, IPwaApp } from '../TasklistSessionTypes'
+import { normalizeUrl } from '../Urls'
 import { Button, Checkbox, Dialog, IListColumn, ListView, TabStrip } from '../luna/LunaControls'
 import { KubernetesLogo, ProcessIcon, RunIcon, WindowIcon } from '../luna/LunaIcons'
 import { version as VERSION } from '../../../package.json'
@@ -188,6 +189,144 @@ export const AboutDialog: React.FC<{ cluster: string; onClose: () => void }> = (
         </div>
         <div className='tl-buttons'><Button label='OK' onClick={onClose} autoFocus /></div>
     </Dialog>
+
+// ─── Control Panel → Add or Remove Programs: the user's PWAs (D28) ─────────────────────────────────
+
+const PWA_COLUMNS: IListColumn<IPwaApp>[] = [
+    { key: 'name', label: 'Name', width: 160, text: p => p.name, sortValue: p => p.name },
+    { key: 'url', label: 'Address', width: 270, text: p => p.url, sortValue: p => p.url }
+]
+
+/*
+    The user's own programs: PWAs, a name and an address each. Add and Edit open the same small form; Remove asks
+    nothing (it only takes the program off the list). What is saved goes to the user's Kwirth preferences, so every
+    KubernetesXP of theirs, on any cluster, has the same programs.
+*/
+export const AddRemoveProgramsDialog: React.FC<{ pwas: IPwaApp[]; onSave: (pwas: IPwaApp[]) => Promise<string | undefined>; onClose: () => void }> = ({ pwas, onSave, onClose }) => {
+    const [list, setList] = useState<IPwaApp[]>(pwas)
+    const [selected, setSelected] = useState<string[]>([])
+    const [widths, setWidths] = useState<Record<string, number>>({})
+    const [sort, setSort] = useState({ column: 'name', descending: false })
+    const [editing, setEditing] = useState<IPwaApp>()
+    const [name, setName] = useState('')
+    const [address, setAddress] = useState('')
+    const [error, setError] = useState<string>()
+    const chosen = list.find(p => p.id === selected[0])
+
+    const edit = (pwa?: IPwaApp) => {
+        setEditing(pwa ?? { id: '', name: '', url: '' })
+        setName(pwa?.name ?? '')
+        setAddress(pwa?.url ?? '')
+        setError(undefined)
+    }
+    const accept = () => {
+        const url = normalizeUrl(address)
+        if (!name.trim()) { setError('Type a name for the program.'); return }
+        if (!url) { setError('The address must be an http or https one.'); return }
+        const pwa: IPwaApp = { id: editing?.id || `pwa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: name.trim(), url }
+        setList(editing?.id ? list.map(p => p.id === pwa.id ? pwa : p) : [...list, pwa])
+        setSelected([pwa.id])
+        setEditing(undefined)
+    }
+    const save = async () => {
+        const failed = await onSave(list)
+        if (failed) setError(failed)
+        else onClose()
+    }
+
+    return (
+        <Dialog title='Add or Remove Programs' onClose={onClose} testId='tl-add-remove'>
+            <div style={{ width: 470 }}>
+                <div>Your programs: web applications (PWAs) that open in a window of their own, from Start → All Programs.</div>
+                <div style={{ height: 180, display: 'flex', marginTop: 8 }}>
+                    <ListView columns={PWA_COLUMNS} rows={list} rowKey={p => p.id} selected={selected} onSelect={setSelected} testId='tl-pwa-list'
+                        widths={widths} onWidth={(k, w) => setWidths({ ...widths, [k]: w })} sort={sort} onSort={setSort} onActivate={edit} />
+                </div>
+                {editing && (
+                    <div className='tl-form' data-testid='tl-pwa-form'>
+                        <span>Name:</span>
+                        <input className='tl-input' value={name} onChange={e => setName(e.target.value)} aria-label='Name' autoFocus />
+                        <span>Address:</span>
+                        <input className='tl-input' value={address} onChange={e => setAddress(e.target.value)} aria-label='Address' placeholder='https://'
+                            onKeyDown={e => { if (e.key === 'Enter') accept() }} />
+                        <span />
+                        <div className='tl-buttons' style={{ marginTop: 0 }}>
+                            <Button label={editing.id ? 'Apply' : 'Add'} onClick={accept} />
+                            <Button label='Cancel' onClick={() => setEditing(undefined)} />
+                        </div>
+                    </div>
+                )}
+                {error && <div className='tl-error-text' data-testid='tl-pwa-error'>{error}</div>}
+                <div className='tl-buttons' style={{ justifyContent: 'space-between' }}>
+                    <span style={{ display: 'flex', gap: 6 }}>
+                        <Button label='Add...' onClick={() => edit()} testId='tl-pwa-add' />
+                        <Button label='Edit...' onClick={() => edit(chosen)} disabled={!chosen} />
+                        <Button label='Remove' onClick={() => { setList(list.filter(p => p.id !== chosen?.id)); setSelected([]) }} disabled={!chosen} />
+                    </span>
+                    <span style={{ display: 'flex', gap: 6 }}>
+                        <Button label='OK' onClick={() => void save()} disabled={!!editing} />
+                        <Button label='Cancel' onClick={onClose} />
+                    </span>
+                </div>
+            </div>
+        </Dialog>
+    )
+}
+
+// ─── Start → Turn Off Computer: XP's own box (D27) ─────────────────────────────────────────────────
+
+const TurnOffGlyph = ({ kind }: { kind: 'standby' | 'off' | 'restart' }): JSX.Element => {
+    const colour = { standby: ['#f6c544', '#c98a0a'], off: ['#e8553a', '#a52a12'], restart: ['#56b84a', '#2a7a22'] }[kind]
+    return (
+        <svg viewBox='0 0 32 32' className='tl-off-glyph'>
+            <defs>
+                <linearGradient id={`tl-off-${kind}`} x1='0' y1='0' x2='0' y2='1'>
+                    <stop offset='0' stopColor='#fff' stopOpacity='.6' /><stop offset='.45' stopColor={colour[0]} /><stop offset='1' stopColor={colour[1]} />
+                </linearGradient>
+            </defs>
+            <rect x='1.5' y='1.5' width='29' height='29' rx='5' fill={`url(#tl-off-${kind})`} stroke='#fff' strokeWidth='1.5' />
+            {kind === 'restart'
+                ? Array.from({ length: 8 }, (_, i) => <rect key={i} x='15' y='6' width='2.2' height='5.5' rx='1' fill='#fff' opacity={.35 + i * .09} transform={`rotate(${i * 45} 16 16)`} />)
+                : <><path d='M10.8 10.5a7.5 7.5 0 1 0 10.4 0' fill='none' stroke='#fff' strokeWidth='2.6' strokeLinecap='round' /><path d='M16 7v8.5' stroke='#fff' strokeWidth='2.6' strokeLinecap='round' /></>}
+        </svg>
+    )
+}
+
+/*
+    The box XP shows from Start → Turn Off Computer, over a desktop that greys behind it: Stand By, Turn Off and
+    Restart, and Cancel. Here the computer is this channel: Turn Off stops it, Restart stops and starts it again;
+    Stand By has no equivalent and is shown disabled. Escape or Cancel leaves everything as it was.
+*/
+export const TurnOffDialog: React.FC<{ onTurnOff: () => void; onRestart?: () => void; onClose: () => void }> = ({ onTurnOff, onRestart, onClose }) => {
+    React.useEffect(() => {
+        const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+        window.addEventListener('keydown', key, true)
+        return () => window.removeEventListener('keydown', key, true)
+    }, [onClose])
+    const choice = (kind: 'standby' | 'off' | 'restart', label: string, onClick?: () => void) =>
+        <span className={'tl-off-choice' + (onClick ? '' : ' tl-disabled')} role='button' aria-label={label} aria-disabled={!onClick} onClick={onClick}>
+            <TurnOffGlyph kind={kind} />
+            <span>{label}</span>
+        </span>
+    return (
+        <div className='tl-off-screen' onMouseDown={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()}>
+            <div className='tl-off' role='dialog' aria-label='Turn off computer' data-testid='tl-turn-off'>
+                <div className='tl-off-head'>
+                    <span>Turn off computer</span>
+                    <span className='tl-off-logo'><KubernetesLogo /></span>
+                </div>
+                <div className='tl-off-body'>
+                    {choice('standby', 'Stand By')}
+                    {choice('off', 'Turn Off', onTurnOff)}
+                    {choice('restart', 'Restart', onRestart)}
+                </div>
+                <div className='tl-off-foot'>
+                    <button type='button' className='tl-button tl-off-cancel' onClick={onClose} autoFocus>Cancel</button>
+                </div>
+            </div>
+        </div>
+    )
+}
 
 // ─── Start → About KubernetesXP: the product, as XP's "About Windows" said who it was ───────────────
 

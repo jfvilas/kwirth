@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ETasklistCommand, ITasklistMessageResponse, ITasklistNode, ITasklistProcess, ITasklistRequest, ITasklistSnapshot } from '../src/common/TasklistTypes'
+import { EBrowserKey, ETasklistCommand, ETasklistError, ITasklistMessageResponse, ITasklistNode, ITasklistProcess, ITasklistRequest, ITasklistSnapshot } from '../src/common/TasklistTypes'
+import { base64ToBytes, bytesToBase64, ChannelSocket } from '../src/front/ChannelSocket'
 import { cpuColumn, cpuTime, kilobytes, kilobytesBare, linkSpeed, megabytes, meterBytes, networkScale, percent, utilisation } from '../src/front/Format'
 import { DEFAULT_COLUMNS, HISTORY_POINTS, networkUtilisation, TasklistSession } from '../src/front/TasklistSession'
-import { CONTROL_PANEL_WINDOW, EArrange, EProcessColumn, ETasklistTab, EUpdateSpeed, TASK_MANAGER_WINDOW } from '../src/front/TasklistSessionTypes'
+import { CONTROL_PANEL_WINDOW, EProcessColumn, ETasklistTab, EUpdateSpeed, RECYCLE_BIN_WINDOW, TASK_MANAGER_WINDOW } from '../src/front/TasklistSessionTypes'
 import { IDLE_UID, idleProcess, visibleProcesses } from '../src/front/window/ProcessesTab'
 import { performanceFigures } from '../src/front/window/PerformanceTab'
 import { applicationKey, statusOf } from '../src/front/window/ApplicationsTab'
 import { listState } from '../src/front/window/ListState'
+import { hostOf, normalizeUrl, pwasOf } from '../src/front/Urls'
+import { iconsOf, preferencesOf } from '../src/front/Preferences'
 import { MIN_HEIGHT, MIN_WIDTH, NORMAL_HEIGHT, NORMAL_WIDTH, placementOf, resizedPlacement } from '../src/front/window/Placement'
 
 // ─── the window on the tab's desktop ──────────────────────────────────────────────────────────────
@@ -152,7 +155,9 @@ const snapshot = (over: Partial<ITasklistSnapshot> = {}): ITasklistSnapshot => (
 
 class FakeSource {
     requests: ITasklistRequest[] = []
+    sent: ITasklistRequest[] = []
     answers: (ITasklistMessageResponse | Error)[] = []
+    send = (request: ITasklistRequest): void => { this.sent.push(request) }
     request = async (request: ITasklistRequest): Promise<ITasklistMessageResponse> => {
         this.requests.push(request)
         const answer = this.answers.shift() ?? { ok: true, snapshot: snapshot(), canEnd: true, isAdmin: false } as ITasklistMessageResponse
@@ -308,40 +313,202 @@ test('the Control Panel: closed at first; Start opens it in front, once; its clo
     s.dispose()
 })
 
-test('Show Desktop minimises what is shown and brings it back; Cascade and Tile lay out the shown windows', () => {
+test('the Recycle Bin: empty at first; what is deleted goes in, the newest first, dated; Empty forgets it all', () => {
     const s = withTaskManager()
-    const n = s.openNotepad('a', '', false, false)
-    s.openControlPanel()
-    s.setFrame(CONTROL_PANEL_WINDOW, { minimized: true })
-    s.showDesktop()
-    assert.equal(s.taskManager.minimized, true)
-    assert.equal(s.frameOf(n)?.minimized, true)
-    assert.equal(s.activeWindow(), undefined)
-    // a second time: the two it hid, and not the Control Panel, minimised before
-    s.showDesktop()
-    assert.equal(s.taskManager.minimized, false)
-    assert.equal(s.frameOf(n)?.minimized, false)
-    assert.equal(s.controlPanel.minimized, true)
-    // something activated in between forgets what Show Desktop hid
-    s.showDesktop()
-    s.activate(n)
-    s.showDesktop()
-    assert.equal(s.frameOf(n)?.minimized, true)
-    s.showDesktop()
-    assert.equal(s.taskManager.minimized, true)
-    // the layouts, over what is shown
-    s.activate(TASK_MANAGER_WINDOW)
-    s.activate(n)
-    s.setFrame(TASK_MANAGER_WINDOW, { maximized: true })
-    s.arrange(EArrange.TILE_VERTICAL, 1000, 600, () => [500, 400])
-    assert.equal(s.taskManager.maximized, false)
-    assert.deepEqual([s.taskManager.x, s.taskManager.width, s.frameOf(n)?.x, s.frameOf(n)?.width], [0, 500, 500, 500])
-    s.arrange(EArrange.TILE_HORIZONTAL, 1000, 600, () => [500, 400])
-    assert.deepEqual([s.taskManager.y, s.taskManager.height, s.frameOf(n)?.y], [0, 300, 300])
-    s.arrange(EArrange.CASCADE, 1000, 600, () => [500, 400])
-    assert.deepEqual([s.taskManager.x, s.taskManager.y, s.frameOf(n)?.x, s.frameOf(n)?.y, s.frameOf(n)?.width], [20, 16, 46, 42, 500])
-    assert.equal(s.controlPanel.x, undefined)
+    assert.deepEqual(s.recycled, [])
+    let changes = 0
+    s.subscribe(() => changes++)
+    const before = Date.now()
+    s.recycle({ name: 'lonely', kind: 'Pod', namespace: 'demo' })
+    s.recycle({ name: 'web', kind: 'StatefulSet', namespace: 'shop' })
+    assert.equal(changes, 2)
+    assert.deepEqual(s.recycled.map(r => [r.name, r.kind, r.namespace]), [['web', 'StatefulSet', 'shop'], ['lonely', 'Pod', 'demo']])
+    assert.ok(s.recycled.every(r => r.deleted instanceof Date && r.deleted.getTime() >= before && r.deleted.getTime() <= Date.now()))
+    s.emptyRecycleBin()
+    assert.deepEqual(s.recycled, [])
+    assert.equal(changes, 3)
     s.dispose()
+})
+
+test('the Recycle Bin\'s window: closed at first; opened in front, once; closed, off the desktop; reopened where it was', () => {
+    const s = withTaskManager()
+    assert.equal(s.recycleBinOpen, false)
+    assert.equal(s.frameOf(RECYCLE_BIN_WINDOW), undefined)
+    s.openRecycleBin()
+    assert.equal(s.activeWindow(), RECYCLE_BIN_WINDOW)
+    assert.deepEqual(s.zOrder, [TASK_MANAGER_WINDOW, RECYCLE_BIN_WINDOW])
+    s.activate(TASK_MANAGER_WINDOW)
+    s.openRecycleBin()
+    assert.deepEqual(s.zOrder, [TASK_MANAGER_WINDOW, RECYCLE_BIN_WINDOW])
+    s.setFrame(RECYCLE_BIN_WINDOW, { x: 7, y: 8 })
+    s.closeRecycleBin()
+    assert.equal(s.recycleBinOpen, false)
+    assert.deepEqual(s.zOrder, [TASK_MANAGER_WINDOW])
+    s.openRecycleBin()
+    assert.deepEqual([s.recycleBin.x, s.recycleBin.y], [7, 8])
+    s.dispose()
+})
+
+test('normalizeUrl: https when there is no scheme; only http and https; hostOf for the title', () => {
+    assert.equal(normalizeUrl('  example.org/app '), 'https://example.org/app')
+    assert.equal(normalizeUrl('http://localhost:8080'), 'http://localhost:8080/')
+    // a host and a port are not a scheme; this machine and bare IPs go with http
+    assert.equal(normalizeUrl('localhost:3999/one'), 'http://localhost:3999/one')
+    assert.equal(normalizeUrl('10.0.0.5:8080'), 'http://10.0.0.5:8080/')
+    assert.equal(normalizeUrl('example.org:8443/x'), 'https://example.org:8443/x')
+    assert.equal(normalizeUrl('outlook.cloud.microsoft/mail/'), 'https://outlook.cloud.microsoft/mail/')
+    assert.equal(normalizeUrl('ftp://example.org'), undefined)
+    assert.equal(normalizeUrl('javascript:alert(1)'), undefined)
+    assert.equal(normalizeUrl('data:text/html,x'), undefined)
+    assert.equal(normalizeUrl('file:///etc/passwd'), undefined)
+    assert.equal(normalizeUrl(''), undefined)
+    assert.equal(normalizeUrl('https://'), undefined)
+    assert.equal(hostOf('https://www.example.org/x'), 'example.org')
+    assert.equal(hostOf('nonsense'), 'nonsense')
+})
+
+test('pwasOf: only well-formed programs from the preferences, their addresses normalized', () => {
+    assert.deepEqual(pwasOf(undefined), [])
+    assert.deepEqual(pwasOf({ pwas: [] }), [])
+    assert.deepEqual(pwasOf([
+        { id: 'a', name: ' Mail ', url: 'mail.example.org' },
+        { id: 'b', name: 'Bad', url: 'javascript:x' },
+        { id: '', name: 'No id', url: 'https://x.org' },
+        { id: 'c', name: '', url: 'https://x.org' },
+        null, 'text'
+    ]), [{ id: 'a', name: 'Mail', url: 'https://mail.example.org/' }])
+})
+
+test('preferencesOf: the PWAs and the icons\' positions, each only when well formed; anything else gives empty ones', () => {
+    for (const nothing of [undefined, null, 'text', 7, [], [{ id: 'a', name: 'A', url: 'https://a.org' }]]) {
+        assert.deepEqual(preferencesOf(nothing), { pwas: [], icons: {} })
+    }
+    assert.deepEqual(preferencesOf({
+        pwas: [{ id: 'a', name: 'Mail', url: 'https://mail.example.org' }, { id: 'b', name: 'Bad', url: 'ftp://x' }],
+        icons: { recyclebin: { x: 10.4, y: 20.6 }, negative: { x: -1, y: 3 }, text: { x: '1', y: 2 }, nan: { x: NaN, y: 1 }, none: null }
+    }), { pwas: [{ id: 'a', name: 'Mail', url: 'https://mail.example.org/' }], icons: { recyclebin: { x: 10, y: 21 } } })
+    assert.deepEqual(iconsOf([{ x: 1, y: 1 }]), {})
+})
+
+test('the desktop icons: where the user left them, kept with the PWAs for the preferences', () => {
+    const s = new TasklistSession('c', new FakeSource())
+    let changes = 0
+    s.subscribe(() => changes++)
+    s.setPreferences({ pwas: [{ id: 'a', name: 'A', url: 'https://a.org/' }], icons: { recyclebin: { x: 1, y: 2 } } })
+    s.setIconPosition(RECYCLE_BIN_WINDOW, { x: 30, y: 40 })
+    s.setIconPosition('other', { x: 5, y: 6 })
+    assert.equal(changes, 3)
+    assert.deepEqual(s.preferences(), { pwas: [{ id: 'a', name: 'A', url: 'https://a.org/' }], icons: { recyclebin: { x: 30, y: 40 }, other: { x: 5, y: 6 } } })
+    s.dispose()
+})
+
+test('browser windows: the Web Browser\'s and each PWA\'s, several at once; a PWA opens once; each command on its own window', async () => {
+    const source = new FakeSource()
+    const s = new TasklistSession('c', source)
+    const b = s.openBrowser()
+    assert.equal(s.activeWindow(), b)
+    const win = (id: string) => s.browsers.find(x => x.id === id)!
+    assert.equal(win(b).url, '')
+    assert.equal(await s.navigate(b, 'https://a.org/'), undefined)
+    assert.equal(win(b).url, 'https://a.org/')
+    assert.deepEqual(source.requests.at(-1), { command: ETasklistCommand.BROWSER_NAVIGATE, window: b, url: 'https://a.org/' })
+    // a PWA in a window of its own, on its address; the same PWA again: its window to the front
+    const mail = { id: 'p', name: 'Mail', url: 'https://mail.org/' }
+    const chat = { id: 'q', name: 'Chat', url: 'https://chat.org/' }
+    const m = s.openBrowser(mail.url, mail)
+    const c = s.openBrowser(chat.url, chat)
+    assert.notEqual(m, b)
+    assert.deepEqual([win(m).url, win(m).pwa, win(c).pwa], ['https://mail.org/', mail, chat])
+    assert.equal(s.browsers.length, 3)
+    s.activate(b)
+    assert.equal(s.openBrowser(mail.url, mail), m)
+    assert.equal(s.activeWindow(), m)
+    assert.equal(s.browsers.length, 3)
+    // cascaded
+    assert.deepEqual([s.frameOf(b)?.x, s.frameOf(m)?.x, s.frameOf(c)?.x], [60, 84, 108])
+    // another Web Browser: a window more
+    const b2 = s.openBrowser('https://b.org/')
+    assert.equal(s.browsers.length, 4)
+    assert.equal(win(b2).url, 'https://b.org/')
+    // what Chromium says each shows
+    s.setPage(m, 'https://mail.org/inbox', 'Inbox')
+    assert.deepEqual([win(m).url, win(m).title, win(b).title], ['https://mail.org/inbox', 'Inbox', ''])
+    // keys, on their window; a refusal comes back to be said
+    assert.equal(await s.browserKey(c, EBrowserKey.BACK), undefined)
+    assert.deepEqual(source.requests.at(-1), { command: ETasklistCommand.BROWSER_KEY, window: c, browserKey: EBrowserKey.BACK })
+    source.answers.push({ ok: false, error: ETasklistError.ACCESS_DENIED } as ITasklistMessageResponse)
+    assert.match((await s.browserKey(b, EBrowserKey.RELOAD))!, /tasklist\$browser/)
+    source.answers.push({ ok: false, error: ETasklistError.FAILED, detail: 'Only http and https addresses can be opened.' } as ITasklistMessageResponse)
+    assert.equal(await s.navigate(b, 'https://x.org/'), 'Only http and https addresses can be opened.')
+    source.answers.push(new Error('Kwirth did not answer'))
+    assert.equal(await s.browserKey(b, EBrowserKey.FORWARD), 'Kwirth did not answer')
+    // closing one closes its Chromium window; a window already gone asks nothing
+    s.closeBrowser(m)
+    assert.deepEqual(s.browsers.map(x => x.id), [b, c, b2])
+    assert.deepEqual(source.requests.at(-1), { command: ETasklistCommand.BROWSER_CLOSE, window: m })
+    const asked = source.requests.length
+    s.closeBrowser(m)
+    assert.equal(source.requests.length, asked)
+    s.setPwas([mail])
+    assert.deepEqual(s.pwas, [mail])
+    assert.equal(await s.navigate('nope', 'https://x.org/'), undefined)
+    s.setPage('nope', 'https://x.org/', 'X')
+    s.dispose()
+})
+
+test('the browser\'s screen: the stream\'s bytes reach the screen listening to it, and only it; its input is sent, not waited for', () => {
+    const source = new FakeSource()
+    const s = new TasklistSession('c', source)
+    const got: string[] = []
+    const stop = s.onBrowserStream('one', r => got.push(`${r.command}:${r.vnc ?? ''}`))
+    s.browserMessage({ command: ETasklistCommand.BROWSER_DATA, stream: 'one', vnc: 'AAE=' } as ITasklistMessageResponse)
+    s.browserMessage({ command: ETasklistCommand.BROWSER_DATA, stream: 'two', vnc: 'zz' } as ITasklistMessageResponse)
+    s.browserMessage({ command: ETasklistCommand.BROWSER_CLOSED, stream: 'one' } as ITasklistMessageResponse)
+    s.browserMessage({ command: ETasklistCommand.BROWSER_DATA } as ITasklistMessageResponse)
+    assert.deepEqual(got, ['browserdata:AAE=', 'browserclosed:'])
+    stop()
+    s.browserMessage({ command: ETasklistCommand.BROWSER_DATA, stream: 'one', vnc: 'AAE=' } as ITasklistMessageResponse)
+    assert.equal(got.length, 2)
+    s.browserInput('one', 'AQI=')
+    assert.deepEqual(source.sent, [{ command: ETasklistCommand.BROWSER_INPUT, stream: 'one', vnc: 'AQI=' }])
+    assert.equal(source.requests.length, 0)
+    s.dispose()
+})
+
+test('ChannelSocket: what noVNC needs of a socket; early bytes wait for its listener; base64 both ways', () => {
+    const out: string[] = []
+    let closings = 0
+    const socket = new ChannelSocket(v => out.push(v), () => closings++)
+    for (const prop of ['send', 'close', 'binaryType', 'onerror', 'onmessage', 'onopen', 'protocol', 'readyState']) {
+        assert.ok([...Object.keys(socket), ...Object.getOwnPropertyNames(Object.getPrototypeOf(socket))].includes(prop), prop)
+    }
+    assert.equal(socket.readyState, 'open')
+    socket.received(bytesToBase64(new Uint8Array([82, 70, 66])))
+    const seen: number[][] = []
+    socket.onmessage = e => seen.push([...new Uint8Array(e.data)])
+    assert.deepEqual(seen, [[82, 70, 66]])
+    socket.received('AQID')
+    assert.deepEqual(seen[1], [1, 2, 3])
+    socket.send(new Uint8Array([255, 0]))
+    socket.send(new Uint8Array([7]).buffer)
+    assert.deepEqual(out.map(v => [...base64ToBytes(v)]), [[255, 0], [7]])
+    const big = new Uint8Array(100000).map((_, i) => i % 251)
+    assert.deepEqual(base64ToBytes(bytesToBase64(big)), big)
+    let closed: { code: number } | undefined
+    socket.onclose = e => { closed = e }
+    socket.ended('gone')
+    assert.equal(closed?.code, 1006)
+    assert.equal(socket.readyState, 'closed')
+    socket.received('AQID')
+    socket.send(new Uint8Array([1]))
+    assert.equal(seen.length, 2)
+    assert.equal(out.length, 2)
+    socket.close()
+    assert.equal(closings, 0)
+    const other = new ChannelSocket(() => undefined, () => closings++)
+    other.close()
+    other.close()
+    assert.equal(closings, 1)
 })
 
 test('selection and window state live in the session', () => {

@@ -66,6 +66,12 @@ export const TasklistTabContent: React.FC<IContentProps> = ({ channelObject }) =
         // the tab going full screen moves the window's top without resizing the body: measure again
     }, [session, channelObject.isFullscreen])
 
+    // Turn Off → Restart: the channel stopped, and started again once the stop has gone out (a fresh desktop)
+    const restart = () => {
+        channelObject.stopChannel?.()
+        setTimeout(() => channelObject.startChannel?.(), 500)
+    }
+
     if (!session) {
         return (
             <Stack sx={{ height: '60vh', alignItems: 'center', justifyContent: 'center', px: 4 }}>
@@ -78,7 +84,8 @@ export const TasklistTabContent: React.FC<IContentProps> = ({ channelObject }) =
     return (
         <div ref={containerRef} style={{ width: '100%', height: size.height }} data-testid='tasklist-window-host'>
             {size.width > 0 && <TaskManagerWindow session={session} width={size.width} height={size.height}
-                userName={channelObject.userName || 'User'} host={channelObject} onTurnOff={channelObject.stopChannel} />}
+                userName={channelObject.userName || 'User'} host={channelObject} onTurnOff={channelObject.stopChannel}
+                onRestart={channelObject.stopChannel && channelObject.startChannel ? restart : undefined} />}
         </div>
     )
 }

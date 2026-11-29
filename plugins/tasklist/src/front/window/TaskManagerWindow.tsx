@@ -4,22 +4,28 @@ import { EShutDownAction, ETasklistCommand, ETasklistError, ITasklistApplication
 import { ETasklistTab, EUpdateSpeed } from '../TasklistSessionTypes'
 import { TasklistSession } from '../TasklistSession'
 import { ContextMenu, IMenuBarEntry, IMenuItem, MenuBar, MessageBox, TabStrip } from '../luna/LunaControls'
-import { CloseGlyph, ErrorIcon, InfoIcon, MaximizeGlyph, MinimizeGlyph, RestoreGlyph, WarningIcon, WindowIcon } from '../luna/LunaIcons'
+import { CloseGlyph, ErrorIcon, InfoIcon, MaximizeGlyph, MinimizeGlyph, RecycleBinIcon, RestoreGlyph, WarningIcon, WindowIcon } from '../luna/LunaIcons'
 import { megabytes, percent } from '../Format'
 import { IDLE_UID, ProcessesTab } from './ProcessesTab'
 import { ApplicationsTab } from './ApplicationsTab'
 import { PerformanceTab } from './PerformanceTab'
 import { NetworkingTab } from './NetworkingTab'
 import { UsersTab } from './UsersTab'
-import { AboutDialog, AboutKubernetesXPDialog, CreateNewTaskDialog, INewTask, PropertiesDialog, SelectColumnsDialog, SHUT_DOWN_TITLES, ShutDownDialog } from './Dialogs'
+import { AboutDialog, AboutKubernetesXPDialog, CreateNewTaskDialog, INewTask, PropertiesDialog, SelectColumnsDialog, SHUT_DOWN_TITLES, ShutDownDialog, TurnOffDialog } from './Dialogs'
 import { NotepadWindow } from './NotepadWindow'
 import { LunaWindow } from '../luna/LunaWindow'
-import { CONTROL_PANEL_WINDOW, TASK_MANAGER_WINDOW } from '../TasklistSessionTypes'
-import { CONTROL_PANEL_HEIGHT, CONTROL_PANEL_WIDTH, ControlPanelWindow } from './ControlPanelWindow'
-import { SDSF_CHANNEL, TERMINAL_HEIGHT, TERMINAL_WIDTH, TerminalWindow } from './TerminalWindow'
-import { TERMINAL_WINDOW } from '../TasklistSessionTypes'
+import { CONTROL_PANEL_WINDOW, IDesktopIconPosition, IPwaApp, ITasklistPreferences, RECYCLE_BIN_WINDOW, TASK_MANAGER_WINDOW } from '../TasklistSessionTypes'
+import { DesktopIcon } from './DesktopIcon'
+import { ControlPanelWindow } from './ControlPanelWindow'
+import { RecycleBinWindow } from './RecycleBinWindow'
+import { SDSF_CHANNEL, TerminalWindow } from './TerminalWindow'
+import { BrowserWindow } from './BrowserWindow'
+import { ProgramWindow } from './ProgramWindow'
+import { EmbeddedChannel } from '../EmbeddedChannel'
+import { Tn5250Window, WRKACTJOB_CHANNEL } from './Tn5250Window'
+import { TERMINAL_WINDOW, TN5250_WINDOW } from '../TasklistSessionTypes'
 import type { IChannelObject } from '@kwirthmagnify/kwirth-common-front'
-import { NORMAL_HEIGHT, NORMAL_WIDTH, NOTEPAD_HEIGHT, NOTEPAD_WIDTH } from './Placement'
+import { NORMAL_HEIGHT, NORMAL_WIDTH } from './Placement'
 
 const TABS = [
     { id: ETasklistTab.APPLICATIONS, label: 'Applications' },
@@ -42,14 +48,53 @@ export interface ITaskManagerWindowProps {
     userName: string               // Kwirth's user, at the top of the Start menu
     host: IChannelObject           // KubernetesXP's own channelObject: what the 3270 Terminal runs SDSF with
     onTurnOff?: () => void         // stops the channel (the core's stopChannel); absent: Turn Off Computer is disabled
+    onRestart?: () => void         // stops and starts the channel again; absent: Restart is disabled
 }
 
-export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, width, height, userName, host, onTurnOff }) => {
+export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, width, height, userName, host, onTurnOff, onRestart }) => {
     const [dialog, setDialog] = useState<JSX.Element>()
+    const [turningOff, setTurningOff] = useState(false)
+
+    // Start → a program of another plugin (D31): its window, holding its channel; nothing if it is not installed
+    const openProgram = (channelId: string, title: string) => {
+        const ctor = host.frontChannels?.get(channelId)
+        if (!ctor) return
+        const open = session.programs.find(p => p.channelId === channelId)
+        if (open) { session.activate(open.id); return }
+        session.openProgram(channelId, title, new EmbeddedChannel(ctor, host, session.changed))
+    }
+
+    // The user's Kwirth preferences (D28, D34): written whole, as the session holds them with this change in.
+    const savePreferences = async (preferences: ITasklistPreferences): Promise<string | undefined> => {
+        // the core lends it when the tab is made: a tab made by a KubernetesXP older than 0.1.4 has none
+        if (!host.writeChannelUserPreferences) return 'This tab cannot save your preferences: close it and open KubernetesXP again.'
+        try {
+            if (!await host.writeChannelUserPreferences(host.channelId, preferences)) return 'Your preferences could not be saved.'
+        }
+        catch (err) {
+            return `Your preferences could not be saved: ${err instanceof Error ? err.message : String(err)}`
+        }
+        return undefined
+    }
+
+    // Add or Remove Programs (D28): the user's PWAs to their Kwirth preferences, then to the desktop.
+    const savePwas = async (pwas: IPwaApp[]): Promise<string | undefined> => {
+        const failed = await savePreferences({ ...session.preferences(), pwas })
+        if (!failed) session.setPwas(pwas)
+        return failed
+    }
+
+    // An icon dropped (D34): it stays where it was dropped, and is remembered there; when it cannot be, XP's error says so.
+    const moveIcon = (id: string, position: IDesktopIconPosition) => {
+        session.setIconPosition(id, position)
+        void savePreferences(session.preferences()).then(failed => { if (failed) errorBox('Desktop', [failed]) })
+    }
     const [contextMenu, setContextMenu] = useState<IContextMenuState>()
     const rootRef = useRef<HTMLDivElement>(null)
     // the desktop the window lives on: state, not a ref, so the drag gets it from the first render after mounting
     const [desktop, setDesktop] = useState<HTMLDivElement | null>(null)
+    // the desktop icon picked with a click (only the Recycle Bin, for now); a click on the desktop itself drops it
+    const [binSelected, setBinSelected] = useState(false)
     const close = useCallback(() => setDialog(undefined), [])
     const closeMenu = useCallback(() => setContextMenu(undefined), [])
     const snapshot = session.snapshot
@@ -91,7 +136,8 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
             processes.length === 1 ? `The pod ${processes[0].namespace}/${processes[0].name} will be deleted; its controller, if it has one, may start it again.` : `${processes.length} pods will be deleted.`,
             'Are you sure you want to terminate the process?'
         ], () => {
-            for (const p of processes) void run({ command: ETasklistCommand.END_PROCESS, targetNamespace: p.namespace, targetName: p.name }, 'Unable to Terminate Process')
+            for (const p of processes) void run({ command: ETasklistCommand.END_PROCESS, targetNamespace: p.namespace, targetName: p.name }, 'Unable to Terminate Process',
+                () => session.recycle({ name: p.name, kind: 'Pod', namespace: p.namespace }))
             session.select(ETasklistTab.PROCESSES, [])
         })
     }
@@ -106,7 +152,9 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
             p.owner ? `The ${p.owner.kind} ${p.namespace}/${p.owner.name} will be deleted, with every pod it keeps.` : `The pod ${p.namespace}/${p.name} has no controller: only it will be deleted.`,
             'Are you sure you want to terminate the process tree?'
         ], () => {
-            void run({ command: ETasklistCommand.END_PROCESS_TREE, targetNamespace: p.namespace, targetName: p.name }, 'Unable to Terminate Process')
+            // what goes into the Recycle Bin: the controller, with its pods; the pod alone when it had none
+            void run({ command: ETasklistCommand.END_PROCESS_TREE, targetNamespace: p.namespace, targetName: p.name }, 'Unable to Terminate Process',
+                () => session.recycle(p.owner ? { name: p.owner.name, kind: p.owner.kind, namespace: p.namespace } : { name: p.name, kind: 'Pod', namespace: p.namespace }))
             session.select(ETasklistTab.PROCESSES, [])
         })
     }
@@ -116,9 +164,19 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
             `The ${a.kind} ${a.namespace}/${a.name} will be deleted, with every pod it keeps. It will not come back.`,
             'Are you sure you want to end this task?'
         ], () => {
-            void run({ command: ETasklistCommand.END_TASK, targetNamespace: a.namespace, targetName: a.name, targetKind: a.kind }, 'Unable to End Task')
+            void run({ command: ETasklistCommand.END_TASK, targetNamespace: a.namespace, targetName: a.name, targetKind: a.kind }, 'Unable to End Task',
+                () => session.recycle({ name: a.name, kind: a.kind, namespace: a.namespace }))
             session.select(ETasklistTab.APPLICATIONS, [])
         })
+    }
+
+    // Empty Recycle Bin, from its window or its icon: XP's question first
+    const emptyRecycleBin = () => {
+        const count = session.recycled.length
+        if (count === 0) return
+        confirm(count === 1 ? 'Confirm File Delete' : 'Confirm Multiple File Delete', [
+            count === 1 ? `Are you sure you want to delete '${session.recycled[0].name}'?` : `Are you sure you want to delete these ${count} items?`
+        ], session.emptyRecycleBin)
     }
 
     // Switch To and Go To Process: the Processes tab, with the application's pods selected.
@@ -300,7 +358,17 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
 
     return (
         <div className='tl-root' ref={rootRef} tabIndex={-1} data-testid='tasklist-window-root' style={{ width, height }}>
-            <div className='tl-desktop' ref={setDesktop} style={{ height: deskHeight }} data-testid='tl-desktop'>
+            <div className='tl-desktop' ref={setDesktop} style={{ height: deskHeight }} data-testid='tl-desktop'
+                onMouseDown={e => { if (e.target === e.currentTarget) setBinSelected(false) }}>
+            {/* XP's Recycle Bin: in the desktop's bottom right corner until the user drags it elsewhere; under every window */}
+            <DesktopIcon label='Recycle Bin' icon={<RecycleBinIcon full={session.recycled.length > 0} />} position={session.icons[RECYCLE_BIN_WINDOW]}
+                desktopWidth={deskWidth} desktopHeight={deskHeight} selected={binSelected} testId='tl-recycle-bin' full={session.recycled.length > 0}
+                onSelect={() => setBinSelected(true)} onOpen={session.openRecycleBin} onMove={p => moveIcon(RECYCLE_BIN_WINDOW, p)}
+                onContextMenu={(x, y) => openMenu([
+                    { label: 'Open', isDefault: true, onClick: session.openRecycleBin },
+                    {},
+                    { label: 'Empty Recycle Bin', disabled: session.recycled.length === 0, onClick: emptyRecycleBin }
+                ], x, y)} />
             {/* closed, it is off the desktop and asks nothing; Start → Task Manager opens it again, as it was */}
             {session.taskManagerOpen && <LunaWindow title='Task Manager' icon={<WindowIcon />} frame={session.taskManager} firstWidth={NORMAL_WIDTH} firstHeight={NORMAL_HEIGHT}
                 desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight} active={session.activeWindow() === TASK_MANAGER_WINDOW}
@@ -341,28 +409,33 @@ export const TaskManagerWindow: React.FC<ITaskManagerWindowProps> = ({ session, 
             </LunaWindow>}
             {session.terminal.open && <TerminalWindow session={session} host={host} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight}
                 zIndex={zIndexOf(TERMINAL_WINDOW)} />}
+            {session.tn5250.open && <Tn5250Window session={session} host={host} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight}
+                zIndex={zIndexOf(TN5250_WINDOW)} />}
             {session.controlPanelOpen && <ControlPanelWindow session={session} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight}
-                zIndex={zIndexOf(CONTROL_PANEL_WINDOW)} />}
+                zIndex={zIndexOf(CONTROL_PANEL_WINDOW)} onSavePwas={savePwas} />}
+            {session.recycleBinOpen && <RecycleBinWindow session={session} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight}
+                zIndex={zIndexOf(RECYCLE_BIN_WINDOW)} onEmpty={emptyRecycleBin} />}
             {session.notepads.map(n => (
                 <NotepadWindow key={n.id} session={session} notepad={n} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight} zIndex={zIndexOf(n.id)} />
+            ))}
+            {session.programs.map(p => (
+                <ProgramWindow key={p.id} session={session} program={p} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight} zIndex={zIndexOf(p.id)} />
+            ))}
+            {session.browsers.map(b => (
+                <BrowserWindow key={b.id} session={session} browser={b} desktop={desktop} desktopWidth={deskWidth} desktopHeight={deskHeight} zIndex={zIndexOf(b.id)} />
             ))}
             {/* the Task Manager's dialogs: modal over the desktop, the taskbar left free */}
             {dialog}
             </div>
-            <Taskbar session={session} userName={userName} onRun={newTask} canTerminal={!!host.frontChannels?.has(SDSF_CHANNEL)}
-                onArrange={how => session.arrange(how, deskWidth, deskHeight, id => {
-                    switch (id) {
-                        case TASK_MANAGER_WINDOW: return [NORMAL_WIDTH, NORMAL_HEIGHT]
-                        case TERMINAL_WINDOW: return [TERMINAL_WIDTH, TERMINAL_HEIGHT]
-                        case CONTROL_PANEL_WINDOW: return [CONTROL_PANEL_WIDTH, CONTROL_PANEL_HEIGHT]
-                        default: return [NOTEPAD_WIDTH, NOTEPAD_HEIGHT]
-                    }
-                })}
+            <Taskbar session={session} userName={userName} onRun={newTask} canTerminal={!!host.frontChannels?.has(SDSF_CHANNEL)} canTn5250={!!host.frontChannels?.has(WRKACTJOB_CHANNEL)}
+                installed={channelId => !!host.frontChannels?.has(channelId)} onProgram={openProgram}
                 onAbout={() => setDialog(<AboutKubernetesXPDialog cluster={session.cluster} onClose={close} />)}
-                onTurnOff={onTurnOff && (() => setDialog(<MessageBox title='Turn Off Computer' icon={<WarningIcon />} testId='tl-turn-off'
-                    lines={['KubernetesXP will be turned off: the channel stops, and its windows close.', 'Start the channel again to turn it back on.']}
-                    onClose={close} buttons={[{ label: 'Turn Off', onClick: () => { close(); onTurnOff() } }, { label: 'Cancel', onClick: close }]} />))} />
+                onTurnOff={onTurnOff && (() => setTurningOff(true))} />
             {contextMenu && <ContextMenu items={contextMenu.items} x={contextMenu.x} y={contextMenu.y} onClose={closeMenu} />}
+            {/* XP's "Turn off computer": over the whole screen, which greys behind it */}
+            {turningOff && onTurnOff && <TurnOffDialog onClose={() => setTurningOff(false)}
+                onTurnOff={() => { setTurningOff(false); onTurnOff() }}
+                onRestart={onRestart && (() => { setTurningOff(false); onRestart() })} />}
         </div>
     )
 }

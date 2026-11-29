@@ -1,6 +1,6 @@
-import { ETasklistCommand, ITasklistMessageResponse, ITasklistNode, ITasklistRequest, ITasklistSnapshot } from '../common/TasklistTypes'
+import { EBrowserKey, ETasklistCommand, ETasklistError, ETasklistScope, ITasklistMessageResponse, ITasklistNode, ITasklistRequest, ITasklistSnapshot } from '../common/TasklistTypes'
 import { ITasklistDataSource } from './TasklistBackSource'
-import { EArrange, EProcessColumn, ETasklistTab, EUpdateSpeed, CONTROL_PANEL_WINDOW, INotepadWindow, ITasklistSession, ITerminalConnect, ITerminalWindow, IWindowFrame, TASK_MANAGER_WINDOW, TERMINAL_WINDOW, UPDATE_SPEED_MS } from './TasklistSessionTypes'
+import { EProcessColumn, ETasklistTab, EUpdateSpeed, CONTROL_PANEL_WINDOW, IBrowserWindow, IDesktopIconPosition, INotepadWindow, ITasklistPreferences, IProgramWindow, IPwaApp, IRecycledItem, ITasklistSession, ITerminalConnect, ITerminalWindow, IWindowFrame, RECYCLE_BIN_WINDOW, TASK_MANAGER_WINDOW, TERMINAL_WINDOW, TN5250_WINDOW, UPDATE_SPEED_MS } from './TasklistSessionTypes'
 // type only: the session runs in the tests without Kwirth's front; the window makes the embedded channel
 import type { EmbeddedChannel } from './EmbeddedChannel'
 
@@ -68,10 +68,26 @@ export class TasklistSession {
     // the Control Panel: closed until Start opens it
     controlPanel: IWindowFrame = { maximized: false, minimized: false }
     controlPanelOpen = false
+    // the Recycle Bin (D32): what was deleted here, and its window, closed until its icon is double clicked
+    recycled: IRecycledItem[] = []
+    recycleBin: IWindowFrame = { maximized: false, minimized: false }
+    recycleBinOpen = false
     // the 3270 Terminal (D25): closed until Start opens it; the SDSF it runs, while it is connected
     terminal: ITerminalWindow = { frame: { maximized: false, minimized: false }, open: false }
     terminalSession?: EmbeddedChannel
+    // other plugins' programs in windows of their own (D31), and the channels they run
+    programs: IProgramWindow[] = []
+    programSessions = new Map<string, EmbeddedChannel>()
+    // the 5250 Terminal (D30), the same way, running WRKACTJOB
+    tn5250: ITerminalWindow = { frame: { maximized: false, minimized: false }, open: false }
+    tn5250Session?: EmbeddedChannel
     notepads: INotepadWindow[] = []
+    // the browser windows open, and the user's PWAs (D28)
+    browsers: IBrowserWindow[] = []
+    pwas: IPwaApp[] = []
+    // where the user left the desktop's icons (D34); an icon not here is where it starts
+    icons: Record<string, IDesktopIconPosition> = {}
+    private browserSequence = 0
     zOrder: string[] = []
     private notepadSequence = 0
     private listeners = new Set<() => void>()
@@ -107,6 +123,10 @@ export class TasklistSession {
         // the SDSF the terminal runs goes with the desktop: its socket would stay open otherwise
         this.terminalSession?.stop()
         this.terminalSession = undefined
+        this.tn5250Session?.stop()
+        this.tn5250Session = undefined
+        for (const program of this.programSessions.values()) program.stop()
+        this.programSessions.clear()
         this.disposed = true
         if (this.timer) clearTimeout(this.timer)
         this.timer = undefined
@@ -185,8 +205,10 @@ export class TasklistSession {
         switch (id) {
             case TASK_MANAGER_WINDOW: return this.taskManagerOpen ? this.taskManager : undefined
             case CONTROL_PANEL_WINDOW: return this.controlPanelOpen ? this.controlPanel : undefined
+            case RECYCLE_BIN_WINDOW: return this.recycleBinOpen ? this.recycleBin : undefined
             case TERMINAL_WINDOW: return this.terminal.open ? this.terminal.frame : undefined
-            default: return this.notepads.find(n => n.id === id)?.frame
+            case TN5250_WINDOW: return this.tn5250.open ? this.tn5250.frame : undefined
+            default: return (this.notepads.find(n => n.id === id) ?? this.browsers.find(b => b.id === id) ?? this.programs.find(p => p.id === id))?.frame
         }
     }
 
@@ -204,7 +226,6 @@ export class TasklistSession {
     }
 
     activate = (id: string): void => {
-        this.hiddenByShowDesktop = []
         if (this.zOrder[this.zOrder.length - 1] === id && this.frameOf(id)?.minimized === false) return
         this.setFrame(id, { minimized: false })
     }
@@ -213,58 +234,6 @@ export class TasklistSession {
     toggleFromTaskbar = (id: string): void => {
         if (this.activeWindow() === id) this.setFrame(id, { minimized: true })
         else this.activate(id)
-    }
-
-    /*
-        Show Desktop (Quick Launch, the taskbar's menu): every window minimised; a second time, the ones it minimised
-        come back, in their order. Anything opened or restored in between forgets the first click, as XP does.
-    */
-    private hiddenByShowDesktop: string[] = []
-    showDesktop = (): void => {
-        const visible = this.zOrder.filter(id => this.frameOf(id)?.minimized === false)
-        if (visible.length === 0 && this.hiddenByShowDesktop.length > 0) {
-            for (const id of this.hiddenByShowDesktop) {
-                const frame = this.frameOf(id)
-                if (frame) frame.minimized = false
-            }
-            this.hiddenByShowDesktop = []
-        }
-        else {
-            for (const id of visible) this.frameOf(id)!.minimized = true
-            this.hiddenByShowDesktop = visible
-        }
-        this.changed()
-    }
-
-    /*
-        Cascade Windows and Tile Windows (the taskbar's menu), over the windows that are shown. Cascade: each one
-        down and right of the one behind it, at its first size. Tile: side by side (vertically) or one above the
-        other (horizontally), sharing the desktop. Maximised ones are restored first.
-    */
-    arrange = (how: EArrange, desktopWidth: number, desktopHeight: number, sizeOf: (id: string) => [number, number]): void => {
-        const shown = this.zOrder.filter(id => this.frameOf(id)?.minimized === false)
-        shown.forEach((id, i) => {
-            const frame = this.frameOf(id)!
-            frame.maximized = false
-            switch (how) {
-                case EArrange.CASCADE: {
-                    const [w, h] = sizeOf(id)
-                    Object.assign(frame, { x: 20 + i * 26, y: 16 + i * 26, width: Math.min(w, desktopWidth), height: Math.min(h, desktopHeight) })
-                    break
-                }
-                case EArrange.TILE_VERTICAL: {
-                    const w = Math.floor(desktopWidth / shown.length)
-                    Object.assign(frame, { x: i * w, y: 0, width: w, height: desktopHeight })
-                    break
-                }
-                case EArrange.TILE_HORIZONTAL: {
-                    const h = Math.floor(desktopHeight / shown.length)
-                    Object.assign(frame, { x: 0, y: i * h, width: desktopWidth, height: h })
-                    break
-                }
-            }
-        })
-        this.changed()
     }
 
     // Its close button: the window goes, and the snapshots stop until it is opened again.
@@ -307,40 +276,81 @@ export class TasklistSession {
         this.changed()
     }
 
-    // Start → 3270 Terminal: in front if it is open; opened, not connected, if not.
-    openTerminal = (): void => {
-        if (this.terminal.open) {
-            this.activate(TERMINAL_WINDOW)
+    // ─── the Recycle Bin (D32) ────────────────────────────────────────────────────────────────────
+    // What was just deleted goes into it, the newest first; its icon is full from then on.
+    recycle = (item: Omit<IRecycledItem, 'deleted'>): void => {
+        this.recycled = [{ ...item, deleted: new Date() }, ...this.recycled]
+        this.changed()
+    }
+
+    // Empty Recycle Bin: the list forgotten (in Kubernetes it was already gone); the icon empty again.
+    emptyRecycleBin = (): void => {
+        this.recycled = []
+        this.changed()
+    }
+
+    // Its icon's double click (or Open): in front if it is open; opened, where it was left, if not.
+    openRecycleBin = (): void => {
+        if (this.recycleBinOpen) {
+            this.activate(RECYCLE_BIN_WINDOW)
             return
         }
-        this.terminal.open = true
-        this.terminal.frame.minimized = false
-        this.zOrder = [...this.zOrder, TERMINAL_WINDOW]
+        this.recycleBinOpen = true
+        this.recycleBin.minimized = false
+        this.zOrder = [...this.zOrder, RECYCLE_BIN_WINDOW]
         this.changed()
     }
 
-    // Closing the terminal ends its session first.
-    closeTerminal = (): void => {
-        this.disconnectTerminal()
-        this.terminal.open = false
-        this.zOrder = this.zOrder.filter(w => w !== TERMINAL_WINDOW)
+    closeRecycleBin = (): void => {
+        this.recycleBinOpen = false
+        this.zOrder = this.zOrder.filter(w => w !== RECYCLE_BIN_WINDOW)
         this.changed()
     }
 
-    // Session → Connect: SDSF started inside the terminal, with the model and display chosen.
-    connectTerminal = async (session: EmbeddedChannel, connect: ITerminalConnect): Promise<void> => {
-        this.disconnectTerminal()
-        this.terminal.connect = connect
-        this.terminalSession = session
+    /*
+        The terminals (D25, D30), by their window: the 3270 Terminal runs SDSF, the 5250 Terminal WRKACTJOB. Each is
+        closed until Start opens it, and connects to its plugin with Session → Connect (Open, on the 5250).
+    */
+    terminalOf = (id: string): ITerminalWindow => id === TN5250_WINDOW ? this.tn5250 : this.terminal
+    sessionOf = (id: string): EmbeddedChannel | undefined => id === TN5250_WINDOW ? this.tn5250Session : this.terminalSession
+
+    // Start → a terminal: in front if it is open; opened, not connected, if not.
+    openTerminal = (id: string = TERMINAL_WINDOW): void => {
+        const terminal = this.terminalOf(id)
+        if (terminal.open) {
+            this.activate(id)
+            return
+        }
+        terminal.open = true
+        terminal.frame.minimized = false
+        this.zOrder = [...this.zOrder, id]
+        this.changed()
+    }
+
+    // Closing a terminal ends its session first.
+    closeTerminal = (id: string = TERMINAL_WINDOW): void => {
+        this.disconnectTerminal(id)
+        this.terminalOf(id).open = false
+        this.zOrder = this.zOrder.filter(w => w !== id)
+        this.changed()
+    }
+
+    // Connect: the terminal's plugin started inside it, with the model and display chosen.
+    connectTerminal = async (id: string, session: EmbeddedChannel, connect: ITerminalConnect): Promise<void> => {
+        this.disconnectTerminal(id)
+        this.terminalOf(id).connect = connect
+        if (id === TN5250_WINDOW) this.tn5250Session = session
+        else this.terminalSession = session
         this.changed()
         await session.start({ ...connect })
         this.changed()
     }
 
-    // Session → Disconnect: SDSF stopped, its socket closed.
-    disconnectTerminal = (): void => {
-        this.terminalSession?.stop()
-        this.terminalSession = undefined
+    // Disconnect: the plugin stopped, its socket closed.
+    disconnectTerminal = (id: string = TERMINAL_WINDOW): void => {
+        this.sessionOf(id)?.stop()
+        if (id === TN5250_WINDOW) this.tn5250Session = undefined
+        else this.terminalSession = undefined
         this.changed()
     }
 
@@ -366,6 +376,151 @@ export class TasklistSession {
         this.notepads = this.notepads.filter(n => n.id !== id)
         this.zOrder = this.zOrder.filter(w => w !== id)
         this.changed()
+    }
+
+    // ─── other plugins' programs (D31) ───────────────────────────────────────────────────────────
+
+    /*
+        A program's window, in front: the one already open if there is one; else a new one, cascaded, holding the
+        program's channel (made by the window, which the core's constructors reach), not yet started.
+    */
+    openProgram = (channelId: string, title: string, session: EmbeddedChannel): string => {
+        const open = this.programs.find(p => p.channelId === channelId)
+        if (open) {
+            this.activate(open.id)
+            return open.id
+        }
+        const id = `program-${channelId}`
+        const step = (this.programs.length % 8) * 24
+        this.programs = [...this.programs, { id, channelId, title, started: false, frame: { x: 80 + step, y: 50 + step, maximized: false, minimized: false } }]
+        this.programSessions.set(id, session)
+        this.zOrder = [...this.zOrder, id]
+        this.changed()
+        return id
+    }
+
+    // Its setup answered (or none to answer): the program started, with what was chosen.
+    startProgram = async (id: string, instanceConfig: object, config?: object): Promise<void> => {
+        const program = this.programs.find(p => p.id === id)
+        const session = this.programSessions.get(id)
+        if (!program || !session) return
+        program.started = true
+        this.changed()
+        await session.start(instanceConfig, config)
+        this.changed()
+    }
+
+    // Closing a program's window stops it.
+    closeProgram = (id: string): void => {
+        this.programSessions.get(id)?.stop()
+        this.programSessions.delete(id)
+        this.programs = this.programs.filter(p => p.id !== id)
+        this.zOrder = this.zOrder.filter(w => w !== id)
+        this.changed()
+    }
+
+    // ─── the Web Browser and the PWAs (D28) ──────────────────────────────────────────────────────
+
+    // The user's PWAs, as their Kwirth preferences have them (read when the desktop starts, written on each change).
+    setPwas = (pwas: IPwaApp[]): void => {
+        this.pwas = pwas
+        this.changed()
+    }
+
+    // Everything the user's preferences keep, as read when the desktop starts.
+    setPreferences = (preferences: ITasklistPreferences): void => {
+        this.pwas = preferences.pwas
+        this.icons = preferences.icons
+        this.changed()
+    }
+
+    // What is saved in the user's preferences: what the session holds now.
+    preferences = (): ITasklistPreferences => ({ pwas: this.pwas, icons: this.icons })
+
+    // An icon dropped somewhere on the desktop (D34).
+    setIconPosition = (id: string, position: IDesktopIconPosition): void => {
+        this.icons = { ...this.icons, [id]: position }
+        this.changed()
+    }
+
+    /*
+        A browser window, in front, cascaded as Notepads are (D33): the Web Browser on an address (blank if none), or a
+        PWA's own window — one per PWA: an open one comes to the front. Each is a window of the user's one remote
+        Chromium (so the PWAs share its logins); the window asks the pod for it when it opens.
+    */
+    openBrowser = (url = '', pwa?: IPwaApp): string => {
+        const open = pwa && this.browsers.find(b => b.pwa?.id === pwa.id)
+        if (open) {
+            this.activate(open.id)
+            return open.id
+        }
+        const id = `browser-${++this.browserSequence}`
+        const step = (this.browsers.length % 8) * 24
+        this.browsers = [...this.browsers, { id, url: pwa?.url ?? url, title: '', pwa, frame: { x: 60 + step, y: 40 + step, maximized: false, minimized: false } }]
+        this.zOrder = [...this.zOrder, id]
+        this.changed()
+        return id
+    }
+
+    // An address typed or chosen, for the window's page; a refusal comes back for its status bar.
+    navigate = (id: string, url: string): Promise<string | undefined> => {
+        const browser = this.browsers.find(b => b.id === id)
+        if (!browser || !url) return Promise.resolve(undefined)
+        browser.url = url
+        this.changed()
+        return this.browserCommand({ command: ETasklistCommand.BROWSER_NAVIGATE, window: id, url })
+    }
+
+    // Back, Forward, Refresh, on the window's page.
+    browserKey = (id: string, key: EBrowserKey): Promise<string | undefined> => this.browserCommand({ command: ETasklistCommand.BROWSER_KEY, window: id, browserKey: key })
+
+    // What Chromium says it is showing: the window's address bar and title follow it.
+    setPage = (id: string, url: string, title: string): void => {
+        const browser = this.browsers.find(b => b.id === id)
+        if (!browser || (browser.url === url && browser.title === title)) return
+        browser.url = url
+        browser.title = title
+        this.changed()
+    }
+
+    // The user closes it: off the desktop, and its Chromium window closed; the last one closed, the pod is deleted.
+    closeBrowser = (id: string): void => {
+        if (!this.browsers.some(b => b.id === id)) return
+        this.browsers = this.browsers.filter(b => b.id !== id)
+        this.zOrder = this.zOrder.filter(w => w !== id)
+        this.changed()
+        void this.browserCommand({ command: ETasklistCommand.BROWSER_CLOSE, window: id })
+    }
+
+    // A browser command; undefined when it worked, else what went wrong, to be said.
+    browserCommand = async (request: ITasklistRequest, timeout?: number): Promise<string | undefined> => {
+        try {
+            const response = await this.source.request(request, timeout)
+            if (response.ok) return undefined
+            return response.error === ETasklistError.ACCESS_DENIED ? `Access is denied: the Web Browser needs the '${ETasklistScope.BROWSER}' scope.` : response.detail ?? 'The browser did not answer.'
+        }
+        catch (err) {
+            return err instanceof Error ? err.message : String(err)
+        }
+    }
+
+    // ─── the browser's screen: the VNC streams the windows have open (D33) ────────────────────────
+    private streams = new Map<string, (response: ITasklistMessageResponse) => void>()
+
+    // A window's screen listens to what its stream brings; the function returned stops it listening.
+    onBrowserStream = (stream: string, handler: (response: ITasklistMessageResponse) => void): (() => void) => {
+        this.streams.set(stream, handler)
+        return () => { this.streams.delete(stream) }
+    }
+
+    // What the back sent on a stream, unasked (its bytes, or that it ended): to that stream's screen.
+    browserMessage = (response: ITasklistMessageResponse): void => {
+        if (response.stream) this.streams.get(response.stream)?.(response)
+    }
+
+    // Bytes from a screen to its pod: sent, never waited for (they are many, and the stream says if it ended).
+    browserInput = (stream: string, vnc: string): void => {
+        this.source.send({ command: ETasklistCommand.BROWSER_INPUT, stream, vnc })
     }
 
     setState = (patch: Partial<ITasklistSession>): void => {

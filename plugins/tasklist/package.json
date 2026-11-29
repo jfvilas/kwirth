@@ -4,13 +4,13 @@
     "displayName": "KubernetesXP",
     "extensionType": "plugin",
     "publisher": "@jfvilas",
-    "version": "0.1.3",
+    "version": "0.2.1",
     "tags": [
         "operations",
         "kubernetes",
         "emulator"
     ],
-    "description": "KubernetesXP channel plugin for Kwirth - a small XP desktop over a Kubernetes cluster: the Task Manager (pods are processes, Deployments, StatefulSets and DaemonSets are applications, nodes are CPUs and network adapters, namespaces are users) and Notepad (logs and YAML), with a taskbar and a Start menu",
+    "description": "KubernetesXP channel plugin for Kwirth - a small XP desktop over a Kubernetes cluster: the Task Manager (pods are processes, Deployments, StatefulSets and DaemonSets are applications, nodes are CPUs and network adapters, namespaces are users), Notepad (logs and YAML), 3270 and 5250 terminals, a real web browser (your own Chromium in a pod) with your web apps in windows of their own, Kwirth programs (Magnify, games, Webamp) in windows, a Recycle Bin, a taskbar and a Start menu",
     "icon": "<svg viewBox='0 0 24 24'><path fill='currentColor' fill-rule='evenodd' d='M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v10h16V5zM9 19h6v2H9zM6 11h2v3H6zm4-3h2v6h-2zm4-2h2v8h-2z'/></svg>",
     "license": "MIT",
     "website": "https://github.com/jfvilas/kwirth/tree/master/plugins/tasklist",
@@ -31,6 +31,7 @@
         "@kwirthmagnify/kwirth-common": "^0.5.96",
         "@kwirthmagnify/kwirth-common-back": "^0.6.19",
         "@kwirthmagnify/kwirth-common-front": "^0.5.83",
+        "@novnc/novnc": "1.4.0",
         "js-yaml": "^4.3.2",
         "react-draggable": "^4.7.2",
         "react-resizable": "^3.2.0"
@@ -47,6 +48,7 @@
         "@types/express": "^4.17.21",
         "@types/js-yaml": "^4.0.9",
         "@types/node": "^20.12.13",
+        "@types/novnc__novnc": "1.3",
         "@types/react": "^18.3.0",
         "@types/react-resizable": "^3.0.8",
         "@uiw/react-codemirror": "^4.25.13",
