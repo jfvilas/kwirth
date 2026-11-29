@@ -63,7 +63,7 @@ export const V16MapTabContent: React.FC<IContentProps> = (props: IContentProps) 
     // opens the setup first, like the tab menu's Start). The container only centres it in the tab's height.
     if (!data.started) {
         return (
-            <Stack ref={containerRef} alignItems='center' justifyContent='center' sx={{ flex: 1, width: '100%', minHeight: `calc(100vh - ${notStartedTop}px - 8px)`, px: 4 }}>
+            <Stack ref={containerRef} sx={{ alignItems: 'center', justifyContent: 'center', flex: 1, width: '100%', minHeight: `calc(100vh - ${notStartedTop}px - 8px)`, px: 4 }}>
                 <ChannelNotStarted icon={<Place color='primary' />} name='V16 Map'
                     hint='V16 Map not started. Start the channel to see the DGT traffic incidents.' channelObject={props.channelObject} />
             </Stack>
@@ -81,7 +81,7 @@ export const V16MapTabContent: React.FC<IContentProps> = (props: IContentProps) 
 
     return (
         <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', width: '100%', height: `${containerHeight}px`, p: 1, boxSizing: 'border-box' }}>
-            <Stack direction='row' alignItems='center' spacing={1} sx={{ px: 1, pb: 1, flexWrap: 'wrap' }}>
+            <Stack direction='row' spacing={1} sx={{ alignItems: 'center', px: 1, pb: 1, flexWrap: 'wrap' }}>
                 <Chip size='small' variant='outlined' label={instanceConfig?.v16Only ? 'V16 beacons only' : 'All incidents'} />
                 <Chip size='small' label={`${all.length} situations`} />
                 <Chip size='small' sx={{ bgcolor: V16_COLOR, color: '#fff' }} label={`${v16Count} V16`} />
@@ -103,7 +103,7 @@ export const V16MapTabContent: React.FC<IContentProps> = (props: IContentProps) 
                 <Box sx={{ width: 340, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
                     {selected &&
                         <Box sx={{ p: 1, mb: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-                            <Stack direction='row' spacing={1} alignItems='center'>
+                            <Stack direction='row' spacing={1} sx={{ alignItems: 'center' }}>
                                 <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: colorOf(selected) }} />
                                 <Typography variant='subtitle2'>{humanize(selected.cause)}{selected.v16 ? ' · V16 beacon' : ''}</Typography>
                             </Stack>
