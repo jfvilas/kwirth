@@ -996,6 +996,18 @@ test('Magnify: from All Programs, with its K, in a window of its own; its overvi
     const screen = (await win.getByTestId('tl-program-screen').boundingBox())!
     const content = (await win.getByTestId('tl-program-screen').locator('> *').last().boundingBox())!
     expect(content.y + content.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    // its drawer opens inside the window, not at the page's edge; switching cluster is not for a program in a window
+    await win.getByTestId('MenuIcon').first().click()
+    const drawer = win.locator('.MuiDrawer-paper')
+    await expect(drawer).toContainText('Clusters')
+    const d = (await drawer.boundingBox())!
+    expect(d.x).toBeGreaterThanOrEqual(screen.x - 1)
+    expect(d.y).toBeGreaterThanOrEqual(screen.y - 1)
+    expect(d.y + d.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    for (const item of await drawer.locator('.MuiListItemButton-root').all()) await expect(item).toHaveClass(/Mui-disabled/)
+    await page.keyboard.press('Escape')
+    await expect(drawer).toHaveCount(0)
+    await expect(win.getByRole('button', { name: 'Exit fullscreen' })).toHaveCount(0)
     await page.waitForTimeout(1500)
     await shot('magnify', true, true)
     await win.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
