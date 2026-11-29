@@ -206,6 +206,79 @@ conservan la pestaña activa, el orden, las columnas, la selección y la histori
   completa y la caja de la pantalla (con un `transform`) hace suyo ese `position: fixed`.
 - **D26** (2026-11-29, el usuario) — Solo SDSF por ahora. Un **5250 Terminal** con WRKACTJOB, al estilo de la ventana
   de Mocha TN5250 (sin su nombre), va al backlog (B4).
+- **D27** (2026-11-29, el usuario) — **Turn Off Computer abre el cuadro de XP** ("Turn off computer", con la pantalla en
+  gris detrás): Stand By en gris (sin equivalente), **Turn Off** para el canal, **Restart** lo para y lo vuelve a arrancar
+  (`stopChannel` + `startChannel` del core), Cancel. El logo es el timón de Kubernetes, no el de Windows. (Un intento de
+  mejorar la taskbar — Quick Launch, menú contextual — se descartó a petición del usuario: se queda como estaba.)
+- **D28** (2026-11-29, el usuario) — **Web Browser y PWAs.** Una ventana de navegador (barra de direcciones, Back,
+  Forward, Refresh, historial de lo tecleado) y **Add or Remove Programs** en el Control Panel para dar de alta PWAs
+  (nombre + URL), que salen en All Programs → Web Apps y se abren en una ventana propia sin barras. Las PWAs son **de
+  cada usuario**: se guardan en sus preferencias de Kwirth (`userSettings`); una pestaña abierta con una versión
+  anterior no tiene con qué guardar y lo dice. Solo se aceptan direcciones http/https. **Límite conocido:** en un
+  iframe solo cargan las páginas que se dejan enmarcar (Google, Microsoft... lo prohíben con `X-Frame-Options` /
+  `frame-ancestors`); `window.open` se descartó ("eso no nos vale"): lo resuelve D33.
+- **D29** (2026-11-29, el usuario) — El icono del Web Browser es el **logo de Internet Explorer** (svgrepo.com), a
+  petición del usuario: es un juguete. Es la única pieza gráfica ajena; el resto sigue siendo propio (D7).
+  También a petición suya: la **bandeja con chevron** (más sutil, entre las dos zonas) que esconde el icono de Kwirth
+  deshabilitado.
+- **D30** (2026-11-29, el usuario) — **5250 Terminal** (cierra B4): ventana XP estándar con la barra de herramientas
+  de Mocha TN5250 (sin su nombre), cuya pantalla es el **plugin WRKACTJOB** (24x80 o 27x132, color o fósforo verde),
+  igual que el 3270 Terminal con SDSF (D25).
+- **D31** (2026-11-29, el usuario) — **Programas de otros plugins**: el **ZX Spectrum emulator** (plugin de pago de
+  IRIA: solo se lanza por su id de canal, sin código suyo aquí), **Webamp**, y el grupo **Games** con los juegos
+  públicos (Asteroids, Pac-Man, Rally-X, Depth Charge). Cada uno en su ventana XP, tras su propio setup si lo tiene;
+  si el plugin no está instalado sale en gris. Los programas dimensionan su caja como "lo que queda de la pestaña": la
+  ventana se la recorta por CSS. Los que pintan en un iframe fijo sobre el `body` (Pac-Man, Rally-X, Webamp) se
+  cambiaron en su plugin para meterse en su hueco cuando están dentro de una caja con `transform`; en una pestaña
+  normal siguen igual. El icono de los grupos de programas es el de XP (carpeta con ventana de mosaicos).
+- **D32** (2026-11-29, el usuario) — **Papelera de reciclaje** abajo a la derecha del escritorio. Guarda lo borrado
+  desde KubernetesXP en la sesión (End Process → el pod; End Process Tree → su controlador; End Task → la aplicación)
+  y se ve llena mientras tenga algo. Su ventana (Explorer) enseña los detalles: Name, Original Location (namespace),
+  Date Deleted, Type. **Empty Recycle Bin** pregunta y vacía la lista; **Restore** no existe (lo borrado en Kubernetes
+  no vuelve). Tipo `IRecycledItem` validado por el usuario, con `kind: string` (también hay StatefulSets y DaemonSets).
+- **D33** (2026-11-29, el usuario) — **Navegador remoto** para todo lo que el iframe no carga, y por tanto **siempre
+  remoto** (el iframe "funciona con muy pocas cosas"). El back del plugin levanta **un pod de Chromium por usuario**
+  (imagen propia: Debian slim + Chromium + Xvfb + x11vnc + websockify) y la ventana pinta su pantalla con noVNC. El
+  pod **vive entre usos** y se borra tras ~8 h sin usarse; **sin PVC** (el perfil se pierde si se borra el pod). El
+  tráfico VNC va por el WebSocket de Kwirth (el navegador del usuario no ve el pod). NetworkPolicy: el pod solo sale
+  a internet. Scope nuevo `tasklist$browser`. La imagen se prueba en k3d (`k3d image import`) y **solo se publica en
+  Docker Hub (`jfvilas/kubernetesxp-browser`) cuando el usuario lo diga**.
+  Cómo quedó (2026-11-29): el back llega al pod **solo por exec** (API de Kubernetes, funciona con el back dentro o
+  fuera del cluster y sin meter `client-node` en el bundle): `socat` para el VNC (en base64 por el WebSocket del canal;
+  noVNC 1.4.0 en el front con un "socket" propio, `ChannelSocket`), la DevTools de Chromium para navegar
+  (`Page.navigate` en la página que se ve, con el WebSocket hablado por el back sobre otro `socat`: conserva el
+  historial) y `xdotool` para Back/Forward/Refresh. Namespace `kubernetesxp-browsers`, pod sin token ni privilegios,
+  límites 1 CPU / 1,5 GiB. **Una sola ventana**: el Web Browser y las PWAs comparten la pantalla (un Chromium en
+  kiosko es un único framebuffer). **El pod es de la key, no del usuario**: el back solo puede fiarse de la key validada
+  en el START y la de login cambia en cada login (24 h); un nombre de usuario mandado por el navegador permitiría abrir
+  el navegador de otro. **Cambio (2026-11-29, el usuario): cerrar la ventana borra el pod, y el barrido borra los
+  abandonados a los 30 min sin uso** (con el pod por key, las 8 h solo acumulaban pods). Pasar a "por usuario" necesita
+  una API del core (key → usuario): B5. La pantalla remota toma el tamaño de la ventana (B6, imagen 0.1.1): la página
+  se recoloca al redimensionar o maximizar, sin franjas ni escalado.
+- **D35** (2026-11-29, el usuario: opción A) — **Varias ventanas de navegador en un solo pod** (multi-PWA). Un Chromium
+  (un perfil: las PWAs comparten sus logins) con **una ventana de Chromium por ventana XP**, colocadas por DevTools
+  (`Target.createTarget` con `newWindow`, `Browser.setWindowBounds`) en una rejilla de 3x3 huecos de 2560x1440 sobre
+  un Xvfb de 7680x4400 (imagen 0.2.0); la primera ventana de Chromium queda aparcada debajo. **Cada ventana XP tiene su
+  propio VNC recortado a su página** (`x11vnc -inetd -clip`, por exec a través de `socat EXEC:` para darle un socket).
+  Las barras de Chromium (pestañas y dirección, ~87 px) quedan fuera del recorte: se miden en la página
+  (`outer − inner`) y se suman al tamaño de la ventana. Redimensionar la ventana XP recoloca la de Chromium y reconecta
+  su VNC con el recorte nuevo. Back/Forward/Refresh por DevTools sobre su pestaña (historial y `Page.reload`), no por
+  teclas. Una PWA abierta se trae al frente; el Web Browser abre una ventana más (File → New Window también). Máximo 9
+  ventanas. Cerrar una cierra la suya; **cerrar la última borra el pod**. Las operaciones de un pod van en serie (abrir
+  tres a la vez no crea tres pods ni reparte el mismo hueco). Un back que arranca de nuevo cierra las ventanas que no
+  conoce. Pendiente menor: la imagen no lleva fuentes CJK (chino/japonés salen como cuadros).
+- **D36** (2026-11-29, el usuario) — **Magnify como programa** (All Programs → Magnify), con el icono de la **'K' de
+  Kwirth estilo Lichtenstein** (puntos Ben-Day), redibujado como SVG propio (el PNG del sitio pesa 368 KB). Cada
+  programa alojado puede tener su icono (`IHostedProgram.icon`). Para que Magnify funcione, KubernetesXP pide al core
+  todo lo que una pestaña puede tener (clusterInfo, metrics, backChannels, notifications, palette, los clusters, los
+  gestores de extensiones) y `EmbeddedChannel` lo presta según lo que pida cada canal, como hace el core; **Exit no**
+  (cerraría la sesión de Kwirth).
+- **D34** (2026-11-29, el usuario) — **Los iconos del escritorio se mueven** (arrastrándolos, con el umbral de XP para
+  no confundir un clic) **y el sistema recuerda su posición**: se guarda en las preferencias del usuario, que pasan a
+  ser `ITasklistPreferences { pwas, icons }` (antes, solo el array de PWAs; sin migración: no había nada publicado con
+  ese formato). Un icono nunca queda fuera del escritorio aunque éste encoja. Tipos `IDesktopIconPosition` e
+  `ITasklistPreferences` creados sin validación previa por orden expresa ("lanza todo sin preguntar"): pendientes de
+  revisión del usuario.
 
 ## 8. Entregas
 

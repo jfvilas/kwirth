@@ -75,7 +75,7 @@ export const TerminalWindow: React.FC<ITerminalWindowProps> = ({ session, host, 
     const ctor = host.frontChannels?.get(SDSF_CHANNEL)
     const connect = (c: ITerminalConnect) => {
         if (!ctor) return
-        void session.connectTerminal(new EmbeddedChannel(ctor, host, session.changed), c)
+        void session.connectTerminal(TERMINAL_WINDOW, new EmbeddedChannel(ctor, host, session.changed), c)
     }
     const askConnect = () => setDialog(<ConnectDialog last={session.terminal.connect} onConnect={connect} onClose={() => setDialog(undefined)} />)
     const model = MODELS.find(m => m.value === session.terminal.connect?.model)?.label.replace(/^3278 /, '') ?? ''
@@ -87,7 +87,7 @@ export const TerminalWindow: React.FC<ITerminalWindowProps> = ({ session, host, 
         {
             label: 'Session', items: [
                 { label: 'Connect...', disabled: connected || !ctor, onClick: askConnect },
-                { label: 'Disconnect', disabled: !connected, onClick: session.disconnectTerminal }
+                { label: 'Disconnect', disabled: !connected, onClick: () => session.disconnectTerminal(TERMINAL_WINDOW) }
             ]
         },
         disabled('Transfer', ['Send File to Host...', 'Receive File from Host...']),
@@ -102,14 +102,14 @@ export const TerminalWindow: React.FC<ITerminalWindowProps> = ({ session, host, 
             firstWidth={TERMINAL_WIDTH} firstHeight={TERMINAL_HEIGHT} desktop={desktop} desktopWidth={desktopWidth} desktopHeight={desktopHeight}
             active={session.activeWindow() === TERMINAL_WINDOW} zIndex={zIndex}
             onFrame={patch => session.setFrame(TERMINAL_WINDOW, patch)} onActivate={() => session.activate(TERMINAL_WINDOW)}
-            onClose={session.closeTerminal} testId='tl-terminal'>
+            onClose={() => session.closeTerminal(TERMINAL_WINDOW)} testId='tl-terminal'>
             <div className='tl-frame tl-term'>
                 <MenuBar entries={menus} />
                 <div className='tl-term-toolbar'>
                     <span className={'tl-cp-tool' + (connected || !ctor ? ' tl-disabled' : '')} role='button' aria-label='Connect'
                         aria-disabled={connected || !ctor} onClick={connected || !ctor ? undefined : askConnect}>Connect</span>
                     <span className={'tl-cp-tool' + (connected ? '' : ' tl-disabled')} role='button' aria-label='Disconnect'
-                        aria-disabled={!connected} onClick={connected ? session.disconnectTerminal : undefined}>Disconnect</span>
+                        aria-disabled={!connected} onClick={connected ? () => session.disconnectTerminal(TERMINAL_WINDOW) : undefined}>Disconnect</span>
                     {['Copy', 'Paste', 'Print'].map(b => <span key={b} className='tl-cp-tool tl-disabled' role='button' aria-label={b} aria-disabled='true'>{b}</span>)}
                 </div>
                 <div className='tl-term-screen' data-testid='tl-term-screen'>

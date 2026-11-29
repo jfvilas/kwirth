@@ -12,7 +12,10 @@ interface IPending {
 
 // What the session asks through: the tab's websocket in the browser, a fake in the tests.
 export interface ITasklistDataSource {
-    request(request: ITasklistRequest): Promise<ITasklistMessageResponse>
+    // timeout: how long the answer is waited for (REQUEST_TIMEOUT_MS when not said)
+    request(request: ITasklistRequest, timeout?: number): Promise<ITasklistMessageResponse>
+    // sent and not waited for: its answer, if any, is dropped (the remote browser's screen bytes, D33)
+    send(request: ITasklistRequest): void
 }
 
 /*
@@ -31,13 +34,11 @@ export class TasklistBackSource implements ITasklistDataSource {
         this.channelObject = channelObject
     }
 
-    request = (request: ITasklistRequest): Promise<ITasklistMessageResponse> => {
+    // The message for a request, with an id of its own; undefined while the socket is not there to take it.
+    private messageOf = (request: ITasklistRequest): { ws: WebSocket; message: ITasklistMessage } | undefined => {
         const ws = this.channelObject.webSocket
         const instance = this.channelObject.instanceId
-        if (!ws || ws.readyState !== WebSocket.OPEN || !instance) {
-            return Promise.reject(new Error('The channel is not connected to Kwirth: start it again.'))
-        }
-        const id = `${Date.now()}-${++this.sequence}`
+        if (!ws || ws.readyState !== WebSocket.OPEN || !instance) return undefined
         const message: ITasklistMessage = {
             ...request,
             action: EInstanceMessageAction.COMMAND,
@@ -46,14 +47,27 @@ export class TasklistBackSource implements ITasklistDataSource {
             channel: 'tasklist',
             instance,
             msgtype: 'tasklistmessage',
-            id,
+            id: `${Date.now()}-${++this.sequence}`,
             accessKey: this.channelObject.accessString ?? ''
         }
+        return { ws, message }
+    }
+
+    send = (request: ITasklistRequest): void => {
+        const out = this.messageOf(request)
+        out?.ws.send(JSON.stringify(out.message))
+    }
+
+    request = (request: ITasklistRequest, timeout: number = REQUEST_TIMEOUT_MS): Promise<ITasklistMessageResponse> => {
+        const out = this.messageOf(request)
+        if (!out) return Promise.reject(new Error('The channel is not connected to Kwirth: start it again.'))
+        const { ws, message } = out
+        const id = message.id
         return new Promise<ITasklistMessageResponse>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id)
-                reject(new Error(`Kwirth did not answer in ${REQUEST_TIMEOUT_MS / 1000} seconds.`))
-            }, REQUEST_TIMEOUT_MS)
+                reject(new Error(`Kwirth did not answer in ${timeout / 1000} seconds.`))
+            }, timeout)
             this.pending.set(id, { resolve, reject, timer })
             ws.send(JSON.stringify(message))
         })

@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
 import { IMenuItem, PopupMenu } from '../luna/LunaControls'
-import { ComputerIcon, ControlPanelIcon, GreenArrow, HelpIcon, KubernetesLogo, LogOffIcon, NotepadIcon, RunIcon, TerminalIcon, TurnOffIcon, UsersIcon, WindowIcon } from '../luna/LunaIcons'
+import { IPwaApp } from '../TasklistSessionTypes'
+import { HOSTED_PROGRAMS, IHostedProgram, programIcon } from './HostedPrograms'
+import { BrowserIcon, ComputerIcon, ProgramGroupIcon, PwaIcon, ControlPanelIcon, GreenArrow, HelpIcon, KubernetesLogo, LogOffIcon, NotepadIcon, RunIcon, TerminalIcon, TurnOffIcon, UsersIcon, WindowIcon } from '../luna/LunaIcons'
 
 export interface IStartMenuProps {
     userName: string
@@ -9,6 +11,12 @@ export interface IStartMenuProps {
     onTaskManager: () => void
     onNotepad: () => void
     onTerminal?: () => void            // absent: SDSF is not installed, the 3270 Terminal is shown disabled
+    onTn5250?: () => void              // absent: WRKACTJOB is not installed, the 5250 Terminal is shown disabled
+    installed: (channelId: string) => boolean      // the hosted programs (D31) whose plugin is there
+    onProgram: (channelId: string, title: string) => void
+    onBrowser: () => void              // the Web Browser (D28)
+    pwas: IPwaApp[]                    // the user's programs, in All Programs
+    onPwa: (pwa: IPwaApp) => void
     onMyCluster: () => void            // the Task Manager on Performance
     onMyNamespaces: () => void         // the Task Manager on Users
     onControlPanel: () => void
@@ -41,10 +49,29 @@ export const StartMenu: React.FC<IStartMenuProps> = (props) => {
             <span style={{ fontWeight: bold ? 700 : 400 }}>{name}</span>
         </div>
 
+    /*
+        All Programs as XP had it: the groups first, as folders with their own submenu — Accessories (Notepad, the
+        3270 Terminal, as XP kept its Command Prompt there) and Web Apps (the user's PWAs) —, then the programs.
+        Everything carries its icon.
+    */
+    const webApps: IMenuItem[] = props.pwas.length
+        ? [...props.pwas].sort((a, b) => a.name.localeCompare(b.name)).map(p => ({ label: p.name, icon: <PwaIcon />, onClick: choose(() => props.onPwa(p)) }))
+        : [{ label: '(Empty)', disabled: true }]
+    // a hosted program (D31): disabled when its plugin is not installed
+    const hosted = (p: IHostedProgram): IMenuItem => ({ label: p.title, icon: programIcon(p.channelId), disabled: !props.installed(p.channelId), onClick: choose(() => props.onProgram(p.channelId, p.title)) })
     const programs: IMenuItem[] = [
-        { label: 'Task Manager', onClick: choose(props.onTaskManager) },
-        { label: 'Notepad', onClick: choose(props.onNotepad) },
-        { label: '3270 Terminal', disabled: !props.onTerminal, onClick: props.onTerminal && choose(props.onTerminal) }
+        {
+            label: 'Accessories', icon: <ProgramGroupIcon />, items: [
+                { label: 'Notepad', icon: <NotepadIcon />, onClick: choose(props.onNotepad) },
+                { label: '3270 Terminal', icon: <TerminalIcon />, disabled: !props.onTerminal, onClick: props.onTerminal && choose(props.onTerminal) },
+                { label: '5250 Terminal', icon: <TerminalIcon />, disabled: !props.onTn5250, onClick: props.onTn5250 && choose(props.onTn5250) }
+            ]
+        },
+        { label: 'Games', icon: <ProgramGroupIcon />, items: HOSTED_PROGRAMS.filter(p => p.group === 'Games').map(hosted) },
+        { label: 'Web Apps', icon: <ProgramGroupIcon />, items: webApps },
+        ...HOSTED_PROGRAMS.filter(p => !p.group).map(hosted),
+        { label: 'Task Manager', icon: <WindowIcon />, onClick: choose(props.onTaskManager) },
+        { label: 'Web Browser', icon: <BrowserIcon />, onClick: choose(props.onBrowser) }
     ]
 
     return (
@@ -55,6 +82,8 @@ export const StartMenu: React.FC<IStartMenuProps> = (props) => {
             </div>
             <div className='tl-sm-body'>
                 <div className='tl-sm-left'>
+                    {program(<BrowserIcon />, 'Web Browser', 'Pages and web apps', props.onBrowser, 'tl-sm-browser')}
+                    <div className='tl-sm-sep' />
                     {program(<WindowIcon />, 'Task Manager', 'Processes and performance', props.onTaskManager, 'tl-sm-taskmanager')}
                     {program(<NotepadIcon />, 'Notepad', 'Logs and YAML', props.onNotepad, 'tl-sm-notepad')}
                     {program(<TerminalIcon />, '3270 Terminal', props.onTerminal ? 'SDSF on the cluster' : 'Needs SDSF installed', props.onTerminal, 'tl-sm-terminal')}
@@ -62,7 +91,7 @@ export const StartMenu: React.FC<IStartMenuProps> = (props) => {
                     <div className='tl-sm-sep' />
                     <div className={'tl-sm-item tl-sm-all' + (allPrograms ? ' tl-open' : '')} role='menuitem' aria-label='All Programs'
                         onMouseEnter={() => setAllPrograms(true)} onMouseLeave={() => setAllPrograms(false)} onClick={() => setAllPrograms(!allPrograms)}>
-                        <b>All Programs</b>
+                        <b>All <u>P</u>rograms</b>
                         <GreenArrow />
                         {allPrograms && <PopupMenu items={programs} x={190} bottom={-4} onClose={props.onClose} testId='tl-sm-programs' />}
                     </div>

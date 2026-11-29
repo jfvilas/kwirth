@@ -1,15 +1,17 @@
 # Task Manager — plan
 
-> **ESTADO — CERRADO** (2026-11-28). Publicado como **`plugin/tasklist@0.1.1`** (npm `@jfvilas/kwirth-plugin-tasklist`,
+> **ESTADO — CERRADO** (2026-11-29). Publicado como **`plugin/tasklist@0.2.1`** (npm `@jfvilas/kwirth-plugin-tasklist`,
 > manifest raíz de jfvilas), con el nombre visible **KubernetesXP**. La 0.1.0 (2026-11-27) llevó S1, S2 y todo lo pedido
-> en su QA (§5); la 0.1.1, el menú de start de XP, el Control Panel y el arranque sin Task Manager (D22–D24, §5). Lo que
-> queda está en el backlog (§6). Cuelga del [PRD](PRD.md) (D1–D15) y
+> en su QA (§5); la 0.1.1, el menú de start de XP, el Control Panel y el arranque sin Task Manager (D22–D24, §5); la
+> 0.2.1, los terminales 3270/5250, el Web Browser remoto con varias PWAs a la vez (imagen
+> `jfvilas/kubernetesxp-browser:0.2.0`), los programas de otros plugins (Magnify, Games, Webamp, Spectrum), la Papelera
+> y los iconos movibles (D25–D36). Lo que queda está en el backlog (§6). Cuelga del [PRD](PRD.md) (D1–D36) y
 > no repite ni su problema ni sus decisiones de producto. **D15: es diversión, no negocio.**
 >
-> **Dónde vive:** `~/github/kwirth/plugins/tasklist`, repo anidado (rama `main`, identidad `jfvilas`) **sin
+> **Dónde vive:** `~/github/kwirth/plugins/tasklist`, repo anidado (rama `master`, identidad `jfvilas`) **sin
 > remoto** y gitignorado en el core. Se sube a master de github.com/jfvilas/kwirth con `git subtree`, desde
 > `~/github/jfvilas/kwirth`:
-> `git pull --ff-only origin master && git subtree pull --prefix plugins/tasklist ~/github/kwirth/plugins/tasklist main && git push origin master`
+> `git pull --ff-only origin master && git subtree pull --prefix plugins/tasklist ~/github/kwirth/plugins/tasklist master && git push origin master`
 > (el primer envío, con `git subtree add`). ⛔ No ponerle `origin` al repo anidado.
 >
 > Documento **vivo y append-only**. Se para al final de **cada stream**: commit, informe y OK antes del
@@ -160,4 +162,6 @@ constante `CONTROL_PANEL_WINDOW`. Verificado: 47 tests unitarios y 32 casos e2e.
 | B1 | **Start → Log Off cierra la pestaña de Kwirth** (pedido por el usuario) | Un plugin no puede cerrar su pestaña: hace falta `closeTab?: () => void` en `IChannelObject` (common-front) y conectarlo en `App.tsx` junto a `stopChannel` (hoy `onClickTabRemove` solo cierra la seleccionada). Es del **core**: se hace en su sesión, y aquí después Log Off se activa con el diálogo de XP. Hasta entonces sale en gris. |
 | B2 | Gráficas por núcleo en "One Graph Per CPU" | **Descartado por el usuario** (2026-11-27): se queda una por nodo. El provider `metrics` no da uso por núcleo; haría falta node-exporter. |
 | B3 | Nombre del producto | "KubernetesXP" lleva la marca de la Linux Foundation y evoca a Windows XP. Avisado al usuario; si se cambia, es `displayName`, README y los textos (el id `tasklist` no cambia). |
-| B4 | **5250 Terminal con WRKACTJOB** (D26) | El mismo mecanismo que el 3270 Terminal (D25), con la ventana al estilo de Mocha TN5250 que pasó el usuario: menús File/Edit/View/Settings/Help, la barra Open/Close/Cut/Copy/Paste/Print/About/Dup/Clear/Erase/Attn/Sysreq/Help/Hex y la barra de estado con ONLINE y la posición del cursor. Sin el nombre "Mocha" (comercial). |
+| B5 | **Navegador remoto por usuario, no por key** (D33) | Hoy el pod se nombra por el id de la key del START (la única identidad fiable en el back) y la key de login cambia en cada login: un pod por sesión. Para uno por usuario hace falta que el core dé el usuario de una key (`userOf?(accessKey)` en `IBackChannelObject`, o el usuario en el `instanceConfig` validado). Es del **core** (common-back + core): en su sesión. |
+| B6 | ✅ **Hecho** (2026-11-29, imagen 0.1.1). Pantalla remota del tamaño de la ventana (D33) | Xvfb al máximo (3840x2160) con RANDR; el back la pone al tamaño de la ventana (`xrandr --output screen --off` + `--fb`) y ajusta la ventana de Chromium (`xdotool`); x11vnc avisa al visor (`-xrandr newfbsize`). Un pod de una imagen anterior se rehace. |
+| B4 | ✅ **Hecho** (D30, 2026-11-29). **5250 Terminal con WRKACTJOB** (D26) | El mismo mecanismo que el 3270 Terminal (D25), con la ventana al estilo de Mocha TN5250 que pasó el usuario: menús File/Edit/View/Settings/Help, la barra Open/Close/Cut/Copy/Paste/Print/About/Dup/Clear/Erase/Attn/Sysreq/Help/Hex y la barra de estado con ONLINE y la posición del cursor. Sin el nombre "Mocha" (comercial). |

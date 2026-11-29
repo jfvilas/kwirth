@@ -33,6 +33,7 @@ export interface IMenuItem {
     radio?: boolean                // a dot in front (one of a group)
     isDefault?: boolean            // drawn bold, as the default item of a context menu
     items?: IMenuItem[]            // a submenu
+    icon?: JSX.Element             // a 16px icon before the label (All Programs' programs and groups)
     onClick?: () => void
 }
 
@@ -57,6 +58,7 @@ export const PopupMenu: React.FC<{ items: IMenuItem[]; x: number; y?: number; bo
                         }}>
                         {item.checked && <MenuCheck />}
                         {item.radio && <MenuRadio />}
+                        {item.icon && <span className='tl-menu-icon'>{item.icon}</span>}
                         {item.label}
                         {item.items && <span className='tl-menu-arrow' />}
                         {item.items && open === i && <PopupMenu items={item.items} x={width - 3} y={-3} onClose={onClose} />}

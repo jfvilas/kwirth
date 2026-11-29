@@ -3,3 +3,9 @@ declare module '*.ttf' {
     const src: string
     export default src
 }
+
+// ...and .svg files, the same way (the Web Browser's logo).
+declare module '*.svg' {
+    const src: string
+    export default src
+}

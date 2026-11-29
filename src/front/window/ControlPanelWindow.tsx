@@ -1,6 +1,7 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { TasklistSession } from '../TasklistSession'
-import { CONTROL_PANEL_WINDOW } from '../TasklistSessionTypes'
+import { CONTROL_PANEL_WINDOW, IPwaApp } from '../TasklistSessionTypes'
+import { AddRemoveProgramsDialog } from './Dialogs'
 import { IMenuBarEntry, MenuBar } from '../luna/LunaControls'
 import { ControlPanelIcon, KubernetesLogo } from '../luna/LunaIcons'
 import { LunaWindow } from '../luna/LunaWindow'
@@ -55,6 +56,7 @@ export interface IControlPanelWindowProps {
     desktopWidth: number
     desktopHeight: number
     zIndex: number
+    onSavePwas: (pwas: IPwaApp[]) => Promise<string | undefined>  // Add or Remove Programs: undefined when saved, else why not
 }
 
 /*
@@ -62,7 +64,9 @@ export interface IControlPanelWindowProps {
     and the applets in a grid. For now everything in it is disabled (D22): it is there to be opened, moved and
     closed, and to grow applets one by one.
 */
-export const ControlPanelWindow: React.FC<IControlPanelWindowProps> = ({ session, desktop, desktopWidth, desktopHeight, zIndex }) => {
+export const ControlPanelWindow: React.FC<IControlPanelWindowProps> = ({ session, desktop, desktopWidth, desktopHeight, zIndex, onSavePwas }) => {
+    const [dialog, setDialog] = useState<JSX.Element>()
+    const openAddRemove = () => setDialog(<AddRemoveProgramsDialog pwas={session.pwas} onSave={onSavePwas} onClose={() => setDialog(undefined)} />)
     const menus: IMenuBarEntry[] = [
         disabledMenu('File', ['Open', 'Create Shortcut', '', 'Properties']),
         disabledMenu('Edit', ['Undo', '', 'Select All', 'Invert Selection']),
@@ -92,14 +96,21 @@ export const ControlPanelWindow: React.FC<IControlPanelWindowProps> = ({ session
                     <span className='tl-cp-go tl-disabled' role='button' aria-label='Go' aria-disabled='true'>Go</span>
                 </div>
                 <div className='tl-cp-grid' data-testid='tl-cp-applets'>
-                    {CONTROL_PANEL_APPLETS.map(a => (
-                        <div key={a.name} className='tl-cp-applet tl-disabled' role='button' aria-label={a.name} aria-disabled='true' title={`${a.name} (not available yet)`}>
-                            <AppletIcon glyph={a.glyph} />
-                            <span>{a.name}</span>
-                        </div>
-                    ))}
+                    {CONTROL_PANEL_APPLETS.map(a => {
+                        // the applets that do something (D28: Add or Remove Programs); the rest, disabled for now
+                        const open = a.glyph === 'programs' ? openAddRemove : undefined
+                        return (
+                            <div key={a.name} className={'tl-cp-applet' + (open ? ' tl-enabled' : ' tl-disabled')} role='button' aria-label={a.name}
+                                aria-disabled={!open} title={open ? a.name : `${a.name} (not available yet)`} onDoubleClick={open} onKeyDown={e => { if (e.key === 'Enter') open?.() }}
+                                tabIndex={open ? 0 : undefined}>
+                                <AppletIcon glyph={a.glyph} />
+                                <span>{a.name}</span>
+                            </div>
+                        )
+                    })}
                 </div>
             </div>
+            {dialog}
         </LunaWindow>
     )
 }

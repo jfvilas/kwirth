@@ -7,11 +7,12 @@ import {
 import { IChannelInstances } from '@kwirthmagnify/kwirth-common'
 import { IBackChannelObject, IChannel, keyMatchesResource } from '@kwirthmagnify/kwirth-common-back'
 import type { IProviderHandle } from '@kwirthmagnify/kwirth-common-back'
-import type { AppsV1Api, BatchV1Api, CoreV1Api, V1DaemonSet, V1Deployment, V1Pod, V1StatefulSet } from '@kubernetes/client-node'
+import type { AppsV1Api, BatchV1Api, CoreV1Api, Exec, NetworkingV1Api, V1DaemonSet, V1Deployment, V1Pod, V1StatefulSet } from '@kubernetes/client-node'
+import { browserPodName, browserUrl, RemoteBrowsers } from './RemoteBrowser'
 import yaml from 'js-yaml'
 import { Request, Response } from 'express'
 import {
-    APPLICATION_KINDS, EShutDownAction, ETasklistCommand, ETasklistError, ETasklistScope, ITasklistMessage, ITasklistMessageResponse,
+    APPLICATION_KINDS, EBrowserKey, EShutDownAction, ETasklistCommand, ETasklistError, ETasklistScope, ITasklistMessage, ITasklistMessageResponse,
     ITasklistProcess, ITasklistSnapshot, TASKLIST_SCOPES, TASKLIST_SCOPE_LADDER
 } from '../common/TasklistTypes'
 import { editableObject, IdRegistry, isValidName, mapApplication, mapNode, mapProcess, mapUser, newTaskPod, PeakRegistry, replacementPod } from './Mapper'
@@ -25,12 +26,17 @@ import { IMetricsCluster } from './MetricsProviderTypes'
 */
 export interface ITasklistClusterInfo {
     coreApi: Pick<CoreV1Api, 'listPodForAllNamespaces' | 'listNode' | 'listNamespace' | 'readNamespacedPod' | 'deleteNamespacedPod'
-        | 'createNamespacedPod' | 'deleteNamespace' | 'patchNode' | 'createNamespacedPodEviction' | 'readNamespacedPodLog' | 'replaceNamespacedPod'>
+        | 'createNamespacedPod' | 'deleteNamespace' | 'patchNode' | 'createNamespacedPodEviction' | 'readNamespacedPodLog' | 'replaceNamespacedPod'
+        // the remote Web Browser's (D33): its namespace and its pods
+        | 'readNamespace' | 'createNamespace' | 'listNamespacedPod' | 'patchNamespacedPod'>
     appsApi: Pick<AppsV1Api, 'listDeploymentForAllNamespaces' | 'listStatefulSetForAllNamespaces' | 'listDaemonSetForAllNamespaces'
         | 'readNamespacedReplicaSet' | 'readNamespacedDeployment' | 'readNamespacedStatefulSet' | 'readNamespacedDaemonSet'
         | 'replaceNamespacedDeployment' | 'replaceNamespacedStatefulSet' | 'replaceNamespacedDaemonSet'
         | 'deleteNamespacedDeployment' | 'deleteNamespacedReplicaSet' | 'deleteNamespacedStatefulSet' | 'deleteNamespacedDaemonSet'>
     batchApi: Pick<BatchV1Api, 'deleteNamespacedJob'>
+    // the remote Web Browser's (D33): its policy, and exec into its pods
+    networkApi: Pick<NetworkingV1Api, 'readNamespacedNetworkPolicy' | 'createNamespacedNetworkPolicy'>
+    execApi: Pick<Exec, 'exec'>
     getProvider(providerId: string, consumer: unknown): IProviderHandle | undefined
 }
 
@@ -85,10 +91,13 @@ export class TasklistChannel implements IChannel {
     private pids = new IdRegistry(4, 4)
     private userIds = new IdRegistry(0, 1)
     private peaks = new PeakRegistry()
+    // the users' remote Web Browsers (D33)
+    readonly browsers: RemoteBrowsers
 
     constructor(clusterInfo: ITasklistClusterInfo, backChannelObject: IBackChannelObject) {
         this.clusterInfo = clusterInfo
         this.backChannelObject = backChannelObject
+        this.browsers = new RemoteBrowsers(clusterInfo, message => this.backChannelObject.logInfo?.(message))
     }
 
     getChannelData = (): BackChannelData => ({
@@ -112,11 +121,14 @@ export class TasklistChannel implements IChannel {
 
     private allows = (accessKey: AccessKey, scope: ETasklistScope): boolean => keyAllows(accessKey, scope, this.getChannelScopeLevel)
 
-    startChannel = async (): Promise<void> => {}
+    startChannel = async (): Promise<void> => {
+        this.browsers.start()
+    }
 
     // Called by the core before replacing this instance (hot reload) or uninstalling the plugin.
     cleanup = (): void => {
         this.unsubscribeMetrics()
+        this.browsers.dispose()
         this.webSockets = []
     }
 
@@ -190,6 +202,7 @@ export class TasklistChannel implements IChannel {
     removeInstance = (webSocket: WebSocket, instanceId: string): void => {
         const socket = this.webSockets.find(s => s.ws === webSocket)
         if (socket) socket.instances = socket.instances.filter(i => i.instanceId !== instanceId)
+        this.browsers.disconnectInstance(instanceId)
         if (this.instanceCount() === 0) this.unsubscribeMetrics()
     }
 
@@ -201,13 +214,16 @@ export class TasklistChannel implements IChannel {
         }
         const message = instanceMessage as ITasklistMessage
         if (message.msgtype !== 'tasklistmessage') return false
-        const response = await this.execute(instance, message)
+        const response = await this.execute(instance, message, webSocket)
         webSocket.send(JSON.stringify(response))
         return true
     }
 
-    // Runs one command and builds its answer. Public so the tests can drive it without a socket.
-    execute = async (instance: ITasklistInstance, message: ITasklistMessage): Promise<ITasklistMessageResponse> => {
+    /*
+        Runs one command and builds its answer. Public so the tests can drive it without a socket. The socket, when
+        there is one, is where a remote browser's screen is streamed to (BROWSER_CONNECT).
+    */
+    execute = async (instance: ITasklistInstance, message: ITasklistMessage, webSocket?: WebSocket): Promise<ITasklistMessageResponse> => {
         const response: ITasklistMessageResponse = {
             action: EInstanceMessageAction.COMMAND,
             flow: EInstanceMessageFlow.RESPONSE,
@@ -344,12 +360,87 @@ export class TasklistChannel implements IChannel {
                     return { ...response, ok: true, detail }
                 }
 
+                // the remote Web Browser (D33): the user's own pod, by the START key's id — never by what a message says
+                case ETasklistCommand.BROWSER_OPEN:
+                case ETasklistCommand.BROWSER_CONNECT:
+                case ETasklistCommand.BROWSER_INPUT:
+                case ETasklistCommand.BROWSER_DISCONNECT:
+                case ETasklistCommand.BROWSER_NAVIGATE:
+                case ETasklistCommand.BROWSER_KEY:
+                case ETasklistCommand.BROWSER_STATE:
+                case ETasklistCommand.BROWSER_RESIZE:
+                case ETasklistCommand.BROWSER_CLOSE:
+                    if (!this.allows(key, ETasklistScope.BROWSER)) return denied(ETasklistScope.BROWSER, 'the Web Browser')
+                    return await this.browser(instance, message, response, webSocket)
+
                 default:
                     return fail(ETasklistError.FAILED, `Unknown command '${String(message.command)}'`)
             }
         }
         catch (err) {
             return fail(errorCode(err), errorText(err))
+        }
+    }
+
+    // The remote Web Browser's commands (D33), once the key may use it.
+    private browser = async (instance: ITasklistInstance, message: ITasklistMessage, response: ITasklistMessageResponse, webSocket?: WebSocket): Promise<ITasklistMessageResponse> => {
+        const owner = instance.accessKey.id
+        const pod = browserPodName(owner)
+        const stream = message.stream ?? ''
+        const window = message.window ?? ''
+        const fail = (error: ETasklistError, detail: string): ITasklistMessageResponse => ({ ...response, ok: false, error, detail })
+        const sized = Number.isFinite(message.width) && Number.isFinite(message.height)
+        // every command but the stream's bytes is on a window
+        const needsWindow = message.command !== ETasklistCommand.BROWSER_INPUT && message.command !== ETasklistCommand.BROWSER_DISCONNECT
+        if (needsWindow && !window) return fail(ETasklistError.NOT_FOUND, 'No browser window given')
+        switch (message.command) {
+            case ETasklistCommand.BROWSER_OPEN: {
+                if (!sized) return fail(ETasklistError.FAILED, 'No size given')
+                const url = message.url ? browserUrl(message.url) : ''
+                if (url === undefined) return fail(ETasklistError.FAILED, 'Only http and https addresses can be opened.')
+                await this.browsers.open(owner)
+                await this.browsers.openWindow(pod, window, url, message.width as number, message.height as number)
+                return { ...response, ok: true }
+            }
+            case ETasklistCommand.BROWSER_CONNECT: {
+                if (!stream || !webSocket) return fail(ETasklistError.NOT_FOUND, 'No screen to show the browser on')
+                // what the screen sends, as it comes, unasked: on the same socket, as the stream's own messages
+                const push = (command: ETasklistCommand, vnc?: string) => {
+                    if (webSocket.readyState !== webSocket.OPEN) return
+                    webSocket.send(JSON.stringify({ ...response, id: '', command, ok: true, stream, vnc }))
+                }
+                await this.browsers.connect(instance.instanceId, stream, pod, window, vnc => push(ETasklistCommand.BROWSER_DATA, vnc), () => push(ETasklistCommand.BROWSER_CLOSED))
+                return { ...response, ok: true, stream }
+            }
+            case ETasklistCommand.BROWSER_INPUT:
+                return this.browsers.input(stream, message.vnc ?? '', instance.instanceId) ? { ...response, ok: true } : fail(ETasklistError.NOT_FOUND, 'The browser is not connected')
+            case ETasklistCommand.BROWSER_DISCONNECT:
+                this.browsers.disconnect(stream, instance.instanceId)
+                return { ...response, ok: true }
+            case ETasklistCommand.BROWSER_NAVIGATE: {
+                const url = browserUrl(message.url)
+                if (!url) return fail(ETasklistError.FAILED, 'Only http and https addresses can be opened.')
+                await this.browsers.navigate(pod, window, url)
+                return { ...response, ok: true }
+            }
+            case ETasklistCommand.BROWSER_KEY:
+                if (!Object.values(EBrowserKey).includes(message.browserKey as EBrowserKey)) return fail(ETasklistError.FAILED, 'Unknown browser key')
+                await this.browsers.key(pod, window, message.browserKey as EBrowserKey)
+                return { ...response, ok: true }
+            case ETasklistCommand.BROWSER_STATE: {
+                const state = await this.browsers.state(pod, window)
+                return { ...response, ok: true, url: state.url, title: state.title }
+            }
+            case ETasklistCommand.BROWSER_RESIZE:
+                if (!sized) return fail(ETasklistError.FAILED, 'No size given')
+                await this.browsers.resize(pod, window, message.width as number, message.height as number)
+                return { ...response, ok: true }
+            case ETasklistCommand.BROWSER_CLOSE: {
+                const podGone = await this.browsers.closeWindow(pod, window)
+                return { ...response, ok: true, detail: podGone ? 'The browser pod was deleted.' : undefined }
+            }
+            default:
+                return fail(ETasklistError.FAILED, `Unknown command '${String(message.command)}'`)
         }
     }
 

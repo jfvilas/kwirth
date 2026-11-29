@@ -41,6 +41,10 @@ const shot = async (name: string, onlyFixture = false, wholeDesktop = false): Pr
     await (wholeDesktop ? root(page) : win(page)).screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
+/*
+    The Web Browser and the PWA run in the user's remote Chromium (D33): they load public pages (example.com,
+    example.org, google.com), which the browser pod reaches through the internet — it reaches nothing else.
+*/
 test.beforeAll(async ({ browser }) => {
     test.setTimeout(300_000)
     createFixture()
@@ -73,6 +77,23 @@ test('stopped, it says so; started, the desktop is empty; start → Task Manager
     await expect(win(page)).toHaveCount(0)
     await expect(bar.getByTestId('tl-task-taskmanager')).toHaveCount(0)
     await expect(bar.getByTestId('tl-tray-cpu')).toHaveCount(0)
+    /*
+        The Recycle Bin, on the desktop — in its bottom right corner, or where the user left it (the e2e's user is a
+        real one, whose preferences it reads): a click selects it, a click on the desktop drops it
+    */
+    const bin = root(page).getByTestId('tl-recycle-bin')
+    await expect(bin).toContainText('Recycle Bin')
+    const desk = (await root(page).getByTestId('tl-desktop').boundingBox())!
+    const b = (await bin.boundingBox())!
+    expect(b.x).toBeGreaterThanOrEqual(desk.x)
+    expect(b.y).toBeGreaterThanOrEqual(desk.y)
+    expect(b.x + b.width).toBeLessThanOrEqual(desk.x + desk.width + 1)
+    expect(b.y + b.height).toBeLessThanOrEqual(desk.y + desk.height + 1)
+    await bin.click()
+    await expect(bin).toHaveClass(/tl-selected/)
+    // on the desktop, away from the icon: the other half
+    await page.mouse.click(b.x > desk.x + desk.width / 2 ? desk.x + 40 : desk.x + desk.width - 40, desk.y + 40)
+    await expect(bin).not.toHaveClass(/tl-selected/)
     await bar.getByTestId('tl-start').dispatchEvent('mousedown')
     // the one snapshot taken on connecting tells the Start menu what the key may do
     await expect(root(page).getByTestId('tl-start-menu').getByRole('menuitem', { name: 'Run...' })).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 })
@@ -276,6 +297,41 @@ test('End Task: the warning, and the Deployment is deleted', async () => {
     await w.getByRole('button', { name: 'Yes' }).click()
     await expect.poll(() => exists('deployment', 'broken'), { timeout: 30000 }).toBe(false)
     await expect(row(applications(), `broken - ${NAMESPACE}`)).toHaveCount(0, { timeout: 30000 })
+})
+
+test('Recycle Bin: full with what was deleted here; its window lists it; Empty Recycle Bin asks, and empties it', async () => {
+    const bin = root(page).getByTestId('tl-recycle-bin')
+    await expect(bin).toHaveAttribute('data-full', 'true')
+    await bin.dblclick()
+    const rb = root(page).getByTestId('tl-recycle-bin-window')
+    await expect(rb.locator('.tl-title-text')).toHaveText('Recycle Bin')
+    await expect(page.getByTestId('tl-taskbar').getByRole('button', { name: 'Recycle Bin' })).toBeVisible()
+    // the newest first: End Task's Deployment, End Process Tree's, End Process's pod
+    const list = rb.getByTestId('tl-recycle-bin-list')
+    await expect.poll(async () => (await list.locator('tbody tr').all()).length).toBe(3)
+    const cells = async (i: number) => (await list.locator('tbody tr').nth(i).locator('td').allTextContents()).map(t => t.trim())
+    expect((await cells(0))).toEqual(expect.arrayContaining(['broken', NAMESPACE, 'Deployment']))
+    expect((await cells(1))).toEqual(expect.arrayContaining(['tree', NAMESPACE, 'Deployment']))
+    expect((await cells(2))).toEqual(expect.arrayContaining(['lonely', NAMESPACE, 'Pod']))
+    await expect(rb.getByTestId('tl-recycle-bin-status')).toHaveText('3 objects')
+    await shot('recycle-bin', true, true)
+    // Restore is never there; Empty Recycle Bin asks first, No keeps it
+    await rb.getByRole('menubar').getByText('File', { exact: true }).click()
+    await expect(root(page).getByRole('menuitem', { name: 'Restore' })).toHaveAttribute('aria-disabled', 'true')
+    await root(page).getByRole('menuitem', { name: 'Empty Recycle Bin' }).click()
+    const w = dialog(page, 'tl-warning')
+    await expect(w).toContainText('Are you sure you want to delete these 3 items?')
+    await w.getByRole('button', { name: 'No' }).click()
+    await expect(bin).toHaveAttribute('data-full', 'true')
+    // from the icon's context menu, Yes empties it
+    await bin.click({ button: 'right' })
+    await root(page).getByTestId('tl-context-menu').getByRole('menuitem', { name: 'Empty Recycle Bin' }).click()
+    await dialog(page, 'tl-warning').getByRole('button', { name: 'Yes' }).click()
+    await expect(bin).toHaveAttribute('data-full', 'false')
+    await expect(list.locator('tbody tr')).toHaveCount(0)
+    await expect(rb.getByTestId('tl-recycle-bin-status')).toHaveText('0 objects')
+    await rb.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await expect(rb).toHaveCount(0)
 })
 
 test('New Task: Create New Task runs an image as a pod of the chosen user', async () => {
@@ -589,7 +645,13 @@ test('the Start menu: the user, the programs and All Programs, the places; My Cl
     await expect(sm.getByRole('button', { name: 'Turn Off Computer' })).not.toHaveAttribute('aria-disabled', 'true')
     // All Programs opens its list of programs
     await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
-    await expect(sm.getByTestId('tl-sm-programs').getByRole('menuitem')).toHaveText(['Task Manager', 'Notepad', '3270 Terminal'])
+    // the groups, then the programs, each with its icon; Accessories opens its own submenu
+    const programs = sm.getByTestId('tl-sm-programs')
+    await expect(programs.getByRole('menuitem')).toHaveText(['Accessories', 'Games', 'Web Apps', 'Magnify', 'ZX Spectrum emulator', 'Webamp', 'Task Manager', 'Web Browser'])
+    expect(await programs.locator('.tl-menu-icon').count()).toBe(8)
+    await programs.getByRole('menuitem', { name: 'Accessories' }).hover()
+    await expect(programs.getByRole('menuitem', { name: 'Notepad' })).toBeVisible()
+    await expect(programs.getByRole('menuitem', { name: '3270 Terminal' })).toBeVisible()
     await shot('start-menu', true, true)
     // My Cluster: the Task Manager on Performance
     await sm.getByRole('menuitem', { name: 'My Cluster' }).click()
@@ -603,46 +665,182 @@ test('the Start menu: the user, the programs and All Programs, the places; My Cl
     // Turn Off Computer asks first; Cancel leaves it on
     sm = await open()
     await sm.getByRole('button', { name: 'Turn Off Computer' }).click()
-    await expect(dialog(page, 'tl-turn-off')).toContainText('the channel stops')
-    await dialog(page, 'tl-turn-off').getByRole('button', { name: 'Cancel' }).click()
+    // XP's box: Stand By has no equivalent; Turn Off and Restart are there; Cancel leaves it all as it was
+    const off = dialog(page, 'tl-turn-off')
+    await expect(off).toContainText('Turn off computer')
+    await expect(off.getByRole('button', { name: 'Stand By' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(off.getByRole('button', { name: 'Turn Off' })).toHaveAttribute('aria-disabled', 'false')
+    await expect(off.getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-disabled', 'false')
+    await shot('turn-off', false, true)
+    await off.getByRole('button', { name: 'Cancel' }).click()
+    await expect(off).toHaveCount(0)
     await expect(win(page)).toBeVisible()
     await tab(page, 'Processes')
 })
 
-test('the taskbar: Quick Launch opens the programs and Show Desktop; its menu cascades and tiles; the clock gives the date', async () => {
+test('the tray\'s chevron shows and hides the inactive icons: Kwirth\'s, disabled', async () => {
     const bar = page.getByTestId('tl-taskbar')
-    await expect(bar.getByTestId('tl-clock')).toHaveAttribute('title', /\d{4}/)
-    // Quick Launch: Notepad opens one; Show Desktop hides every window, and a second click brings them back
-    await bar.getByTestId('tl-ql-notepad').click()
-    const n = root(page).getByTestId('tl-notepad')
-    await expect(n).toBeVisible()
-    await bar.getByTestId('tl-ql-desktop').click()
-    await expect(win(page)).toBeHidden()
-    await expect(n).toBeHidden()
-    await bar.getByTestId('tl-ql-desktop').click()
-    await expect(win(page)).toBeVisible()
-    await expect(n).toBeVisible()
-    // the bar's menu, over the bar: Tile Windows Vertically puts the two side by side
-    const tasks = bar.locator('.tl-tasks')
-    const t = (await tasks.boundingBox())!
-    await page.mouse.click(t.x + t.width - 20, t.y + t.height / 2, { button: 'right' })
-    const menu = root(page).getByTestId('tl-context-menu')
-    await expect(menu.getByRole('menuitem', { name: 'Lock the Taskbar' })).toBeVisible()
-    expect((await menu.boundingBox())!.y + (await menu.boundingBox())!.height).toBeLessThanOrEqual(t.y + t.height)
-    await shot('taskbar-menu', true, true)
-    await menu.getByRole('menuitem', { name: 'Tile Windows Vertically' }).click()
-    const a = (await win(page).boundingBox())!
-    const b = (await n.boundingBox())!
-    expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(2)
-    expect(a.y).toBeCloseTo(b.y, 0)
-    // Cascade puts them one over the other again, offset
-    await page.mouse.click(t.x + t.width - 20, t.y + t.height / 2, { button: 'right' })
-    await root(page).getByTestId('tl-context-menu').getByRole('menuitem', { name: 'Cascade Windows' }).click()
-    const c1 = (await win(page).boundingBox())!
-    const c2 = (await n.boundingBox())!
-    expect(Math.abs((c2.x - c1.x) - (c2.y - c1.y))).toBeLessThanOrEqual(2)
-    await n.getByRole('button', { name: 'Close' }).click()
-    await expect(n).toHaveCount(0)
+    const hidden = bar.getByTestId('tl-tray-hidden')
+    const kwirth = bar.getByTestId('tl-tray-kwirth')
+    await expect(kwirth).toHaveAttribute('aria-disabled', 'true')
+    await expect.poll(async () => (await hidden.boundingBox())?.width ?? 0).toBeLessThan(1)
+    await bar.getByTestId('tl-tray-chevron').click()
+    await expect(bar.getByTestId('tl-tray-chevron')).toHaveAttribute('aria-label', 'Hide inactive icons')
+    await expect.poll(async () => (await hidden.boundingBox())?.width ?? 0).toBeGreaterThan(10)
+    await shot('tray', false, true)
+    await bar.getByTestId('tl-tray-chevron').click()
+    await expect.poll(async () => (await hidden.boundingBox())?.width ?? 0).toBeLessThan(1)
+})
+
+test('Web Browser: the user\'s remote Chromium; any site loads (one that forbids frames too); Back and Forward are its own; only http and https', async () => {
+    test.setTimeout(240000)
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByTestId('tl-sm-browser').click()
+    const br = root(page).getByTestId('tl-browser')
+    await expect(br).toBeVisible()
+    // the pod (made the first time, kept after), then its screen
+    const screen = br.getByTestId('tl-browser-page')
+    await expect(screen).toHaveAttribute('data-screen', 'ready', { timeout: 150000 })
+    await expect(screen.locator('canvas')).toBeVisible()
+    const address = br.getByLabel('Address')
+    const title = br.locator('.tl-title-text')
+    await address.fill('example.com')
+    await address.press('Enter')
+    await expect(title).toHaveText('Example Domain - Web Browser', { timeout: 30000 })
+    await expect(address).toHaveValue('https://example.com/')
+    // a site that refuses to be framed: here it is a page like any other
+    await address.fill('https://www.google.com')
+    await br.getByRole('button', { name: 'Go', exact: true }).click()
+    await expect(title).toHaveText(/^Google - Web Browser$/, { timeout: 30000 })
+    await page.waitForTimeout(1500)
+    await shot('browser', true, true)
+    await br.getByRole('button', { name: 'Back' }).click()
+    await expect(title).toHaveText('Example Domain - Web Browser', { timeout: 30000 })
+    await br.getByRole('button', { name: 'Forward' }).click()
+    await expect(title).toHaveText(/^Google - Web Browser$/, { timeout: 30000 })
+    // what is not a web page is refused, and nothing is loaded
+    await address.fill('javascript:alert(1)')
+    await address.press('Enter')
+    await expect(br.getByTestId('tl-browser-status')).toContainText('Only http and https')
+    await page.waitForTimeout(2500)
+    await expect(title).toHaveText(/^Google - Web Browser$/)
+    /*
+        The remote screen is made the window's size (B6): the canvas fills the window's page, with no bars, at
+        every size — smaller by its corner, bigger maximised.
+    */
+    const fills = async () => {
+        const c = (await screen.locator('canvas').boundingBox())!
+        const p = (await screen.boundingBox())!
+        return Math.abs(c.width - p.width) <= 2 && Math.abs(c.height - p.height) <= 2
+    }
+    await expect.poll(fills, { timeout: 10000 }).toBe(true)
+    const se = (await br.getByTestId('tl-resize-se').boundingBox())!
+    await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(se.x - 200, se.y - 150, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(fills, { timeout: 10000 }).toBe(true)
+    await br.getByRole('button', { name: 'Maximize' }).click()
+    await expect.poll(fills, { timeout: 10000 }).toBe(true)
+    await page.waitForTimeout(1500)
+    await shot('browser-maximized', true, true)
+    await br.getByRole('button', { name: 'Restore' }).click()
+    // closing it deletes its pod
+    const browserPods = () => (JSON.parse(execFileSync('kubectl', ['get', 'pods', '-n', 'kubernetesxp-browsers', '-o', 'json']).toString()) as
+        { items: { metadata: { deletionTimestamp?: string } }[] }).items.filter(p => !p.metadata.deletionTimestamp).length
+    const running = browserPods()
+    await br.getByRole('button', { name: 'Close' }).click()
+    await expect(br).toHaveCount(0)
+    await expect.poll(browserPods, { timeout: 20000 }).toBe(running - 1)
+})
+
+test('Add or Remove Programs: PWAs added appear in All Programs; several open at once, each in its own window with its own page, in one pod', async () => {
+    test.setTimeout(240000)
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByRole('menuitem', { name: 'Control Panel' }).click()
+    const cp = root(page).getByTestId('tl-control-panel')
+    await cp.getByRole('button', { name: 'Add or Remove Programs' }).dblclick()
+    const d = cp.getByTestId('tl-add-remove')
+    await expect(d).toBeVisible()
+    // what an earlier run that failed half way left behind: its own programs, by their names, gone first
+    const leftovers = d.getByTestId('tl-pwa-list').locator('tbody tr').filter({ hasText: /^E2E (App|Wiki)/ })
+    while (await leftovers.count() > 0) {
+        await leftovers.first().click()
+        await d.getByRole('button', { name: 'Remove' }).click()
+    }
+    const before = await d.getByTestId('tl-pwa-list').locator('tbody tr').count()
+    // a bad address is refused in the form
+    await d.getByTestId('tl-pwa-add').click()
+    await d.getByLabel('Name').fill('E2E App')
+    await d.getByLabel('Address').fill('file:///etc/passwd')
+    await d.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(d.getByTestId('tl-pwa-error')).toContainText('http or https')
+    await d.getByLabel('Address').fill('example.org')
+    await d.getByRole('button', { name: 'Add', exact: true }).click()
+    await d.getByTestId('tl-pwa-add').click()
+    await d.getByLabel('Name').fill('E2E Wiki')
+    await d.getByLabel('Address').fill('https://www.wikipedia.org')
+    await d.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(d.getByTestId('tl-pwa-list').locator('tbody tr')).toHaveCount(before + 2)
+    await shot('add-remove', true, true)
+    await d.getByRole('button', { name: 'OK' }).click()
+    await expect(d).toHaveCount(0)
+    await cp.getByRole('button', { name: 'Close' }).click()
+    // both, from All Programs, and the Web Browser with them: three windows of one Chromium
+    const launch = async (name: string) => {
+        await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+        await root(page).getByTestId('tl-start-menu').getByRole('menuitem', { name: 'All Programs' }).hover()
+        await root(page).getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Web Apps' }).hover()
+        await root(page).getByTestId('tl-sm-programs').getByRole('menuitem', { name }).click()
+    }
+    const pwa = (name: string) => root(page).locator('[data-testid^="tl-pwa-"]').filter({ has: page.locator('.tl-title-text', { hasText: name }) })
+    await launch('E2E App')
+    await launch('E2E Wiki')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByTestId('tl-sm-browser').click()
+    const app = pwa('E2E App')
+    const wiki = pwa('E2E Wiki')
+    const br = root(page).getByTestId('tl-browser')
+    for (const w of [app, wiki, br]) await expect(w.getByTestId('tl-browser-page')).toHaveAttribute('data-screen', 'ready', { timeout: 150000 })
+    await expect(app.getByLabel('Address')).toHaveCount(0)
+    await expect(bar.getByRole('button', { name: 'E2E App' })).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'E2E Wiki' })).toBeVisible()
+    // the same PWA again: its window to the front, not a second one
+    await launch('E2E App')
+    await expect(pwa('E2E App')).toHaveCount(1)
+    // each window shows its own page: their screens differ
+    await page.waitForTimeout(2500)
+    const picture = async (w: typeof app) => (await w.getByTestId('tl-browser-page').locator('canvas').screenshot()).toString('base64')
+    expect(await picture(app)).not.toEqual(await picture(wiki))
+    await shot('pwas', true, true)
+    // one pod for all of them; closing one leaves it, closing the last deletes it
+    const browserPods = () => (JSON.parse(execFileSync('kubectl', ['get', 'pods', '-n', 'kubernetesxp-browsers', '-o', 'json']).toString()) as
+        { items: { metadata: { deletionTimestamp?: string } }[] }).items.filter(p => !p.metadata.deletionTimestamp).length
+    const running = browserPods()
+    await app.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await br.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await page.waitForTimeout(3000)
+    expect(browserPods()).toBe(running)
+    await wiki.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await expect.poll(browserPods, { timeout: 20000 }).toBe(running - 1)
+    // removed: the user's programs are left as they were found
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByRole('menuitem', { name: 'Control Panel' }).click()
+    await cp.getByRole('button', { name: 'Add or Remove Programs' }).dblclick()
+    for (const name of ['E2E App', 'E2E Wiki']) {
+        await d.getByTestId('tl-pwa-list').locator('tbody tr', { hasText: name }).click()
+        await d.getByRole('button', { name: 'Remove' }).click()
+    }
+    await expect(d.getByTestId('tl-pwa-list').locator('tbody tr')).toHaveCount(before)
+    await d.getByRole('button', { name: 'OK' }).click()
+    await cp.getByRole('button', { name: 'Close' }).click()
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByRole('menuitem', { name: 'All Programs' }).hover()
+    await root(page).getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Web Apps' }).hover()
+    await expect(root(page).getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'E2E App' })).toHaveCount(0)
+    await page.mouse.click(700, 300)
 })
 
 test('3270 Terminal from Start: SDSF runs inside it, filling its screen; Disconnect stops it, Close too', async () => {
@@ -683,6 +881,160 @@ test('3270 Terminal from Start: SDSF runs inside it, filling its screen; Disconn
     await expect(bar.getByTestId('tl-task-terminal')).toHaveCount(0)
 })
 
+test('5250 Terminal from Accessories: WRKACTJOB runs inside it; Close disconnects, the window closes', async () => {
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    const sm = root(page).getByTestId('tl-start-menu')
+    await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
+    await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Accessories' }).hover()
+    await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: '5250 Terminal' }).click()
+    const term = root(page).getByTestId('tl-tn5250')
+    await expect(term.locator('.tl-title-text')).toHaveText('5250 Terminal - Not connected')
+    await expect(term.getByTestId('tl-tn5250-status')).toContainText('OFFLINE')
+    // Mocha's bar: Open is the way in; the 5250's own keys are there, disabled
+    for (const t of ['Dup', 'Attn', 'Sysreq', 'Hex']) await expect(term.getByRole('button', { name: t, exact: true })).toHaveAttribute('aria-disabled', 'true')
+    await term.getByRole('button', { name: 'Open', exact: true }).click()
+    await term.getByTestId('tl-tn5250-open').getByRole('button', { name: 'Open' }).click()
+    const wrk = term.getByTestId('wrkactjob-terminal')
+    await expect(wrk).toBeVisible({ timeout: 20000 })
+    await expect.poll(async () => (await wrk.locator('[data-grid] > div').allTextContents()).join('\n'), { timeout: 20000 }).toMatch(/Work with Active Jobs/)
+    expect(await wrk.locator('[data-grid] > div').count()).toBe(24)
+    await expect(term.locator('.tl-title-text')).toHaveText('5250 Terminal - WRKACTJOB')
+    await expect(term.getByTestId('tl-tn5250-status')).toContainText('ONLINE')
+    const screen = (await term.getByTestId('tl-tn5250-screen').boundingBox())!
+    const glass = (await wrk.boundingBox())!
+    expect(glass.y + glass.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    await shot('tn5250', true, true)
+    await term.locator('.tl-term-toolbar').getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(wrk).toHaveCount(0)
+    await term.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await expect(term).toHaveCount(0)
+})
+
+test('Games: Asteroids opens in a window of its own, after its own setup; closing the window stops it', async () => {
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    const sm = root(page).getByTestId('tl-start-menu')
+    await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
+    await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Games' }).hover()
+    for (const game of ['Asteroids', 'Pac-Man', 'Rally-X', 'Depth Charge']) await expect(sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: game })).toBeVisible()
+    await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Asteroids' }).click()
+    const win = root(page).getByTestId('tl-program-asteroids')
+    await expect(win.locator('.tl-title-text')).toHaveText('Asteroids')
+    // the game's own setup: OK starts it inside the window
+    const setup = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'CANCEL' }) })
+    await setup.getByRole('button', { name: 'OK' }).click()
+    const canvas = win.getByTestId('tl-program-screen').locator('canvas').first()
+    await expect(canvas).toBeVisible({ timeout: 20000 })
+    const screen = (await win.getByTestId('tl-program-screen').boundingBox())!
+    const c = (await canvas.boundingBox())!
+    expect(c.x).toBeGreaterThanOrEqual(screen.x - 1)
+    expect(c.y + c.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    await expect(bar.getByRole('button', { name: 'Asteroids' })).toBeVisible()
+    await page.waitForTimeout(1500)
+    await shot('game', true, true)
+    await win.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await expect(win).toHaveCount(0)
+    await expect(bar.getByRole('button', { name: 'Asteroids' })).toHaveCount(0)
+})
+
+// Depth Charge has no setup of its own: it starts at once. The ZX Spectrum is not a game of the Games group.
+for (const [channelId, title, hasSetup, group] of [
+    ['pacman', 'Pac-Man', true, 'Games'], ['rallyx', 'Rally-X', true, 'Games'], ['depthcharge', 'Depth Charge', false, 'Games'], ['spectrum', 'ZX Spectrum emulator', true, '']
+] as const) {
+    test(`Programs: ${title} stays inside its window, and moves with it`, async () => {
+        const bar = page.getByTestId('tl-taskbar')
+        await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+        const sm = root(page).getByTestId('tl-start-menu')
+        await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
+        if (group) await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: group }).hover()
+        await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: title }).click()
+        const win = root(page).getByTestId(`tl-program-${channelId}`)
+        if (hasSetup) await page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'CANCEL' }) }).getByRole('button', { name: 'OK' }).click()
+        const screen = win.getByTestId('tl-program-screen')
+        // what the game draws on: a canvas of its own, or the iframe its machine runs in
+        const game = screen.locator('canvas, iframe').first()
+        await expect(game).toBeVisible({ timeout: 20000 })
+        const inside = async () => {
+            const s = (await screen.boundingBox())!
+            const g = (await game.boundingBox())!
+            expect(g.x).toBeGreaterThanOrEqual(s.x - 1)
+            expect(g.y).toBeGreaterThanOrEqual(s.y - 1)
+            expect(g.x + g.width).toBeLessThanOrEqual(s.x + s.width + 1)
+            expect(g.y + g.height).toBeLessThanOrEqual(s.y + s.height + 1)
+            return g
+        }
+        const before = await inside()
+        const t = (await win.locator('.tl-title').boundingBox())!
+        await page.mouse.move(t.x + 150, t.y + t.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(t.x + 250, t.y + t.height / 2 + 40, { steps: 5 })
+        await page.mouse.up()
+        const after = await inside()
+        expect(after.x).toBeCloseTo(before.x + 100, 0)
+        await win.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+        await expect(win).toHaveCount(0)
+    })
+}
+
+test('Magnify: from All Programs, with its K, in a window of its own; its overview loads and stays inside the window', async () => {
+    test.setTimeout(120000)
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    const sm = root(page).getByTestId('tl-start-menu')
+    await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
+    const entry = sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Magnify' })
+    await expect(entry.locator('img')).toHaveAttribute('src', /^data:image\/svg\+xml/)
+    await entry.click()
+    const win = root(page).getByTestId('tl-program-magnify')
+    await expect(win.locator('.tl-title-text')).toHaveText('Magnify')
+    await expect(win.locator('.tl-title img')).toHaveCount(1)
+    await expect(bar.getByRole('button', { name: 'Magnify' }).locator('img')).toHaveCount(1)
+    // Magnify's own overview, with what the core lent KubernetesXP for it
+    await expect(win.getByRole('button', { name: 'MORE EVENTS' })).toBeVisible({ timeout: 60000 })
+    await expect(win.getByText(/provider is not installed/)).toHaveCount(0)
+    const screen = (await win.getByTestId('tl-program-screen').boundingBox())!
+    const content = (await win.getByTestId('tl-program-screen').locator('> *').last().boundingBox())!
+    expect(content.y + content.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    await page.waitForTimeout(1500)
+    await shot('magnify', true, true)
+    await win.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await expect(win).toHaveCount(0)
+})
+
+test('Webamp: from All Programs, in a window of its own after its setup; it stays inside the window', async () => {
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    const sm = root(page).getByTestId('tl-start-menu')
+    await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
+    await sm.getByTestId('tl-sm-programs').getByRole('menuitem', { name: 'Webamp' }).click()
+    const win = root(page).getByTestId('tl-program-webamp')
+    await expect(win.locator('.tl-title-text')).toHaveText('Webamp')
+    const setup = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'CANCEL' }) })
+    await setup.getByRole('button', { name: 'OK' }).click()
+    await expect(win.getByTestId('tl-program-screen').locator('.tl-term-off')).toHaveCount(0, { timeout: 20000 })
+    const screen = (await win.getByTestId('tl-program-screen').boundingBox())!
+    const content = (await win.getByTestId('tl-program-screen').locator('> *').last().boundingBox())!
+    expect(content.y + content.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    // the player is in the window, not over the page: it moves with it
+    const player = win.getByTestId('tl-program-screen').locator('iframe[title="Webamp"]')
+    await expect(player).toBeVisible({ timeout: 20000 })
+    const p = (await player.boundingBox())!
+    expect(p.y + p.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    await expect(player.contentFrame().getByText('Drag here')).toBeVisible({ timeout: 20000 })
+    const title = (await win.locator('.tl-title').boundingBox())!
+    await page.mouse.move(title.x + 150, title.y + title.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(title.x + 250, title.y + title.height / 2 + 40, { steps: 5 })
+    await page.mouse.up()
+    expect((await player.boundingBox())!.x).toBeCloseTo(p.x + 100, 0)
+    await expect(bar.getByRole('button', { name: 'Webamp' })).toBeVisible()
+    await page.waitForTimeout(2000)
+    await shot('webamp', true, true)
+    await win.locator('.tl-title').getByRole('button', { name: 'Close' }).click()
+    await expect(win).toHaveCount(0)
+})
+
 test('Control Panel from Start: an Explorer window of its own, every applet there and disabled', async () => {
     const bar = page.getByTestId('tl-taskbar')
     await bar.getByTestId('tl-start').dispatchEvent('mousedown')
@@ -693,7 +1045,8 @@ test('Control Panel from Start: an Explorer window of its own, every applet ther
     await expect(bar.getByTestId('tl-task-controlpanel')).toHaveAttribute('aria-pressed', 'true')
     const applets = cp.getByTestId('tl-cp-applets').getByRole('button')
     await expect(applets).toHaveCount(28)
-    expect(await applets.evaluateAll(els => els.every(e => e.getAttribute('aria-disabled') === 'true'))).toBe(true)
+    // every applet is there disabled, but Add or Remove Programs (D28)
+    expect(await applets.evaluateAll(els => els.filter(e => e.getAttribute('aria-disabled') !== 'true').map(e => e.getAttribute('aria-label')))).toEqual(['Add or Remove Programs'])
     await expect(cp.getByRole('button', { name: 'Firewall' })).toBeVisible()
     for (const tool of ['Back', 'Forward', 'Up', 'Search', 'Folders', 'Views', 'Go']) await expect(cp.getByRole('button', { name: tool, exact: true })).toHaveAttribute('aria-disabled', 'true')
     await cp.getByRole('menuitem', { name: 'View', exact: true }).dispatchEvent('mousedown')
@@ -825,4 +1178,62 @@ test('Maximize fills the tab, Restore brings the window back; Help → About nam
     await menu(page, 'Help', 'About Task Manager')
     await expect(dialog(page, 'tl-about')).toContainText('Part of KubernetesXP')
     await dialog(page, 'tl-about').getByRole('button', { name: 'OK' }).click()
+})
+
+test('the size grip: dragging its dots (not only the frame) resizes the window', async () => {
+    const before = (await win(page).boundingBox())!
+    const grip = (await win(page).getByTestId('tl-grip').boundingBox())!
+    // the grip's middle and its inner corner: both are the handle's (the window grows: it may be at its smallest)
+    for (const [dx, dy] of [[grip.width / 2, grip.height / 2], [1, 1]]) {
+        const g = (await win(page).getByTestId('tl-grip').boundingBox())!
+        const start = (await win(page).boundingBox())!
+        await page.mouse.move(g.x + dx, g.y + dy)
+        await page.mouse.down()
+        await page.mouse.move(g.x + dx + 40, g.y + dy + 30, { steps: 5 })
+        await page.mouse.up()
+        const after = (await win(page).boundingBox())!
+        expect(after.width).toBeCloseTo(start.width + 40, 0)
+        expect(after.height).toBeCloseTo(start.height + 30, 0)
+    }
+    // back as it was
+    const se = (await win(page).getByTestId('tl-resize-se').boundingBox())!
+    const now = (await win(page).boundingBox())!
+    await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(se.x + se.width / 2 + before.width - now.width, se.y + se.height / 2 + before.height - now.height, { steps: 5 })
+    await page.mouse.up()
+})
+
+test('desktop icons: the Recycle Bin is dragged anywhere, stays there, and is still there after a Restart', async () => {
+    const bin = root(page).getByTestId('tl-recycle-bin')
+    const drag = async (dx: number, dy: number) => {
+        const b = (await bin.boundingBox())!
+        await page.mouse.move(b.x + b.width / 2, b.y + 15)
+        await page.mouse.down()
+        await page.mouse.move(b.x + b.width / 2 + dx, b.y + 15 + dy, { steps: 8 })
+        await page.mouse.up()
+    }
+    const home = (await bin.boundingBox())!
+    await drag(-300, -200)
+    const moved = (await bin.boundingBox())!
+    expect(moved.x).toBeCloseTo(home.x - 300, 0)
+    expect(moved.y).toBeCloseTo(home.y - 200, 0)
+    // a drag past the edge leaves it whole on the desktop
+    await drag(5000, 5000)
+    const desk = (await root(page).getByTestId('tl-desktop').boundingBox())!
+    const edge = (await bin.boundingBox())!
+    expect(edge.x + edge.width).toBeLessThanOrEqual(desk.x + desk.width + 1)
+    expect(edge.y + edge.height).toBeLessThanOrEqual(desk.y + desk.height + 1)
+    await drag(-300, -200)
+    const left = (await bin.boundingBox())!
+    // Turn Off Computer → Restart: the desktop starts again, from the user's preferences
+    await page.getByTestId('tl-taskbar').getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByRole('button', { name: 'Turn Off Computer' }).click()
+    await dialog(page, 'tl-turn-off').getByRole('button', { name: 'Restart' }).click()
+    await expect(page.getByTestId('tl-taskbar')).toBeVisible({ timeout: 20000 })
+    await expect.poll(async () => (await bin.boundingBox())?.x, { timeout: 15000 }).toBeCloseTo(left.x, 0)
+    expect((await bin.boundingBox())!.y).toBeCloseTo(left.y, 0)
+    // put back where it started
+    await drag(home.x - left.x, home.y - left.y)
+    expect((await bin.boundingBox())!.x).toBeCloseTo(home.x, 0)
 })

@@ -86,6 +86,16 @@ const CSS = `
     background: linear-gradient(to bottom, #0c59b9 0%, #139ee9 5%, #18b5f2 10%, #139beb 15%, #1290e8 50%, #0d8dea 90%, #0c59b9 100%);
     box-shadow: inset 1px 0 1px #1a9cf3; }
 .tl-tray-icon { width: 16px; height: 16px; display: block; }
+/* the chevron, and the inactive icons it shows and hides, sliding in from its side */
+/* straddling the line between the windows' buttons and the tray, as XP's */
+.tl-tray { position: relative; }
+.tl-tray-chevron { position: absolute; left: -8px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; display: flex; cursor: default; z-index: 1; }
+.tl-tray-chevron:hover { filter: brightness(1.15); }
+.tl-tray-chevron-glyph { width: 16px; height: 16px; }
+.tl-tray-hidden { display: flex; align-items: center; gap: 6px; max-width: 0; overflow: hidden; transition: max-width .2s ease; }
+.tl-tray-hidden.tl-open { max-width: 120px; }
+.tl-tray-item { display: flex; }
+.tl-tray-item.tl-disabled { filter: grayscale(.7) opacity(.55); }
 .tl-clock { white-space: nowrap; }
 
 /* the Start menu: the user on blue, programs on white, places on pale blue, Log Off and Turn Off at the foot */
@@ -114,8 +124,9 @@ const CSS = `
 .tl-sm-fill { flex: 1; }
 .tl-sm-sep { height: 1px; margin: 4px 8px; flex: 0 0 auto; background: linear-gradient(to right, transparent, #a8b5cf, transparent); }
 .tl-sm-right .tl-sm-sep { background: linear-gradient(to right, transparent, #7ea3dd, transparent); }
-.tl-sm-all { justify-content: center; gap: 10px; padding: 6px 8px; }
-.tl-sm-arrow { width: 16px; height: 16px; }
+.tl-sm-all { justify-content: center; gap: 12px; padding: 7px 8px; }
+.tl-sm-all b u { text-decoration: underline; }
+.tl-sm-arrow { width: 18px; height: 18px; filter: drop-shadow(0 1px 0 rgba(0,0,0,.25)); }
 .tl-sm-icon { width: 24px; height: 24px; flex: 0 0 auto; display: inline-flex; }
 /* a place's icon, whatever its drawing: always the same 24px */
 .tl-sm-slot { width: 24px; height: 24px; flex: 0 0 auto; display: inline-flex; }
@@ -144,11 +155,44 @@ const CSS = `
 .tl-cp-address-box .tl-title-icon { margin: 0; }
 .tl-cp-go { padding: 0 8px; }
 .tl-cp-go.tl-disabled { color: #aca899; }
+.tl-rb-list { flex: 1; min-height: 0; display: flex; background: #fff; }
 .tl-cp-grid { flex: 1; min-height: 0; overflow: auto; background: #fff; display: grid; grid-template-columns: repeat(auto-fill, 80px); gap: 12px 6px; padding: 10px; align-content: start; }
 .tl-cp-applet { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; line-height: 13px; cursor: default; }
 .tl-cp-applet.tl-disabled { color: #8a8a80; }
 .tl-cp-applet.tl-disabled .tl-cp-icon { filter: grayscale(.55) opacity(.6); }
 .tl-cp-icon { width: 32px; height: 32px; }
+
+/* XP's "Turn off computer": the screen greys behind a box of dark and light blue, three round buttons and Cancel */
+.tl-off-screen { position: absolute; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
+    background: rgba(70, 70, 70, .45); backdrop-filter: grayscale(1); }
+.tl-off { width: 312px; border: 1px solid #001f7a; box-shadow: 3px 3px 12px rgba(0,0,0,.5); font-size: 11px; }
+.tl-off-head { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 12px; color: #fff;
+    font-size: 15px; background: linear-gradient(to bottom, #00309c 0%, #0c3eb0 100%); }
+.tl-off-logo .tl-start-logo { width: 26px; height: 26px; }
+.tl-off-body { height: 98px; display: flex; justify-content: space-around; align-items: center; padding: 0 22px;
+    background: linear-gradient(to bottom, #6f8ad8 0%, #5c7bd2 100%); border-top: 1px solid #94aef0; border-bottom: 1px solid #2d4fb0; }
+.tl-off-choice { width: 70px; display: flex; flex-direction: column; align-items: center; gap: 5px; color: #fff; cursor: default; }
+.tl-off-glyph { width: 30px; height: 30px; }
+.tl-off-choice:hover:not(.tl-disabled) .tl-off-glyph { filter: brightness(1.15); }
+.tl-off-choice:active:not(.tl-disabled) .tl-off-glyph { transform: translate(1px, 1px); }
+.tl-off-choice.tl-disabled { color: #c2cde9; }
+.tl-off-choice.tl-disabled .tl-off-glyph { filter: grayscale(.85) opacity(.6); }
+.tl-off-foot { height: 34px; display: flex; justify-content: flex-end; align-items: center; padding: 0 10px; background: #0c3eb0; }
+.tl-off-cancel { min-width: 54px; height: 19px; font-size: 11px; }
+
+/* the Web Browser and the PWAs' windows: a page in a frame */
+.tl-frame.tl-browser { padding: 0; }
+.tl-browser-address { flex: 1; }
+.tl-browser-address.tl-invalid { border-color: #d03a1a; }
+.tl-browser-page { flex: 1; min-height: 0; position: relative; background: #fff; }
+.tl-browser-screen { position: absolute; inset: 0; background: #fff; }
+.tl-browser-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #716f64; }
+.tl-browser-shield { position: absolute; inset: 0; background: transparent; }
+.tl-browser-newtab { color: #0046d5; text-decoration: underline; cursor: pointer; }
+/* while any window is dragged or resized, frames let the mouse through (react-draggable marks the body) */
+body.react-draggable-transparent-selection .tl-root iframe { pointer-events: none; }
+.tl-error-text { color: #c02010; margin-top: 6px; }
+.tl-cp-applet.tl-enabled:hover { background: #316ac5; color: #fff; border-radius: 2px; }
 
 /* the 3270 Terminal: an emulator's toolbar, and a screen box whose transform makes the embedded terminal's
    'position: fixed' (its full screen) relative to the box, so it fills the window and nothing else */
@@ -158,6 +202,22 @@ const CSS = `
 .tl-term-fieldset { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0 0; }
 .tl-radio { display: flex; align-items: center; gap: 5px; }
 .tl-frame.tl-term { padding: 0; }
+/*
+    A hosted program sizes its box as the rest of the browser's window (100vh less where it starts): in a window of
+    ours that is too tall. Its box is the last thing it draws (a fullscreen bar may go before it), so it is given what
+    is left of the window's screen instead.
+*/
+.tl-program-screen { display: flex; flex-direction: column; background: #fff; }
+.tl-program-screen .tl-term-off { color: #000; }
+.tl-program-screen > .MuiBox-root:last-child { flex: 1 1 auto; height: auto !important; min-height: 0 !important; }
+
+/* XP's desktop icons: the picture over its name, white with a shadow; selected, both in the selection's blue */
+.tl-desk-icon { position: absolute; box-sizing: border-box; width: 76px; height: 56px; touch-action: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px; z-index: 1; cursor: default; user-select: none; }
+.tl-desk-icon-img { width: 32px; height: 32px; pointer-events: none; }
+.tl-desk-icon.tl-dragging { opacity: .6; z-index: 5; }
+.tl-desk-icon-label { color: #fff; font-size: 11px; text-align: center; padding: 0 2px; text-shadow: 1px 1px 1px #000; line-height: 13px; }
+.tl-desk-icon.tl-selected .tl-desk-icon-img { filter: sepia(1) hue-rotate(180deg) saturate(3) brightness(.75); }
+.tl-desk-icon.tl-selected .tl-desk-icon-label { background: #316ac5; text-shadow: none; outline: 1px dotted #fff; }
 
 /* the window is resized by its edges and corners, which only change the pointer, as XP's */
 .tl-resize { position: absolute; z-index: 5; }
@@ -168,7 +228,8 @@ const CSS = `
 .tl-resize-ne { top: -3px; right: -3px; width: 12px; height: 12px; cursor: nesw-resize; }
 .tl-resize-sw { bottom: -3px; left: -3px; width: 12px; height: 12px; cursor: nesw-resize; }
 .tl-resize-nw { top: -3px; left: -3px; width: 12px; height: 12px; cursor: nwse-resize; }
-.tl-resize-se { bottom: -3px; right: -3px; width: 12px; height: 12px; cursor: nwse-resize; }
+/* the bottom right corner's handle covers the status bar's size grip whole: dragging its dots resizes, as XP's */
+.tl-resize-se { bottom: -3px; right: -3px; width: 22px; height: 22px; cursor: nwse-resize; }
 
 /* the menu bar and its menus */
 .tl-menubar { display: flex; height: 20px; flex: 0 0 auto; background: #ece9d8; padding-left: 1px; }
@@ -176,6 +237,9 @@ const CSS = `
 .tl-menubar-item.tl-open, .tl-menubar-item:hover { background: #316ac5; color: #fff; }
 .tl-menu { position: absolute; z-index: 50; color: #000; font-weight: 400; background: #fff; border: 1px solid #aca899; box-shadow: 2px 2px 3px rgba(0,0,0,.3); padding: 2px 0; min-width: 150px; }
 .tl-menu-item { position: relative; display: flex; align-items: center; height: 18px; padding: 0 18px 0 20px; white-space: nowrap; cursor: default; }
+.tl-menu-icon { width: 16px; height: 16px; margin: 0 7px 0 -14px; display: inline-flex; flex: 0 0 auto; }
+.tl-menu-icon .tl-title-icon { margin: 0; }
+.tl-menu-item:has(.tl-menu-icon) { height: 22px; }
 .tl-menu-item:hover:not(.tl-disabled), .tl-menu-item.tl-open { background: #316ac5; color: #fff; }
 .tl-menu-item.tl-disabled { color: #aca899; }
 .tl-menu-item.tl-default { font-weight: 700; }
@@ -248,7 +312,7 @@ const CSS = `
 .tl-root ::-webkit-scrollbar-corner { background: #ece9d8; }
 
 /* the size grip at the bottom right of the status bar, while the window can be resized */
-.tl-grip { width: 12px; height: 12px; align-self: flex-end; flex: 0 0 auto; margin: 0 1px 1px 0; background: ${SIZE_GRIP} no-repeat; cursor: nwse-resize; }
+.tl-grip { width: 12px; height: 12px; align-self: flex-end; flex: 0 0 auto; margin: 0 1px 1px 0; background: ${SIZE_GRIP} no-repeat; pointer-events: none; }
 
 /* performance: the meters and graphs */
 .tl-perf { flex: 1; min-height: 0; display: flex; flex-direction: column; }

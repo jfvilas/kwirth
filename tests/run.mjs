@@ -36,7 +36,7 @@ await esbuild.build({
     ],
     // COVERAGE=1 -> no tree-shaking: a function no test imports must stay in the bundle to count as uncovered
     treeShaking: !process.env.COVERAGE,
-    loader: { '.ts': 'ts', '.tsx': 'tsx', '.ttf': 'dataurl' },
+    loader: { '.ts': 'ts', '.tsx': 'tsx', '.ttf': 'dataurl', '.svg': 'dataurl' },
 })
 
 const bundled = readdirSync(OUT_DIR, { recursive: true }).map(String)
