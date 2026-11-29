@@ -167,8 +167,8 @@ export const RallyxTabContent: React.FC<IContentProps> = (props: IContentProps) 
             }}
         >
             {hud.started &&
-            <Stack direction='row' spacing={1} alignItems='center'
-                sx={{ px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+            <Stack direction='row' spacing={1}
+                sx={{ alignItems: 'center', px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
                 <Chip size='small' label={`Score ${hud.score}`} />
                 <Chip size='small' label={`Lives ${hud.lives}`} variant='outlined' />
                 <Chip size='small' label={`Round ${hud.round}`} variant='outlined' />
@@ -222,7 +222,7 @@ export const RallyxTabContent: React.FC<IContentProps> = (props: IContentProps) 
                                 <Typography variant='caption' color='text.secondary'>
                                     {hud.score} points — you made the table
                                 </Typography>
-                                <Stack direction='row' spacing={1} sx={{ mt: 1 }} alignItems='center'>
+                                <Stack direction='row' spacing={1} sx={{ mt: 1, alignItems: 'center' }}>
                                     <Typography variant='caption' sx={{ flex: 1 }}>
                                         Saving as <b>{playerName}</b>
                                     </Typography>
@@ -241,8 +241,8 @@ export const RallyxTabContent: React.FC<IContentProps> = (props: IContentProps) 
             }
 
             {hud.started &&
-                <Stack direction='row' spacing={2} justifyContent='center' alignItems='center'
-                    sx={{ px: 1, height: 28, flexShrink: 0, borderTop: 1, borderColor: 'divider' }}>
+                <Stack direction='row' spacing={2}
+                    sx={{ justifyContent: 'center', alignItems: 'center', px: 1, height: 28, flexShrink: 0, borderTop: 1, borderColor: 'divider' }}>
                     <Typography variant='caption' color='text.secondary'>
                         <b>←</b> <b>↑</b> <b>→</b> <b>↓</b> Drive &nbsp; <b>Ctrl</b> Smoke &nbsp; <b>Space</b>/<b>Ctrl</b> Start
                     </Typography>
