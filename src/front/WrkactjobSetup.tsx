@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormLabel, IconButton, Radio, RadioGroup, Stack, Tooltip } from '@mui/material'
-import { HelpOutline, Terminal } from '@mui/icons-material'
+import { HelpOutlined, Terminal } from '@mui/icons-material'
 import { ISetupProps } from '@kwirthmagnify/kwirth-common-front'
 import { EDisplay } from '@jfvilas/kwirth-dce-blockterm'
 import { WrkactjobConfig, WrkactjobInstanceConfig } from './WrkactjobConfig'
@@ -44,11 +44,11 @@ const WrkactjobSetup: React.FC<ISetupProps> = (props: ISetupProps) => {
     }
 
     return (
-        <Dialog open={true} maxWidth={false} PaperProps={{ sx: { width: 460, height: 340 } }}>
+        <Dialog open={true} maxWidth={false} slotProps={{ paper: { sx: { width: 460, height: 340 } } }}>
             <DialogTitle sx={{ display: 'flex', alignItems: 'center' }}>
                 <span style={{ flex: 1 }}>WRKACTJOB terminal</span>
                 <Tooltip title='Help'>
-                    <IconButton size='small' onClick={() => window.open(HELP_URL, '_blank')}><HelpOutline fontSize='small' /></IconButton>
+                    <IconButton size='small' onClick={() => window.open(HELP_URL, '_blank')}><HelpOutlined fontSize='small' /></IconButton>
                 </Tooltip>
             </DialogTitle>
             <DialogContent sx={{ overflow: 'hidden' }}>
