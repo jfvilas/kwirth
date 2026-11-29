@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test'
 import {
-    aid, clickCell, command, createFixture, CSR, deleteFixture, enter, fixturePods, geometry, lineCommand, NAMESPACE, oiaText, openSdsf,
+    aid, clickCell, command, createFixture, CSR, deleteFixture, editCommand, enter, fixturePods, geometry, lineCommand, NAMESPACE, oiaText, openSdsf,
     row, screenText, startChannel, stopChannel, terminal, waitUnlocked, cluster
 } from './helpers'
 
@@ -394,6 +394,69 @@ test('SP lists every volume and the claims waiting for one; the fixture\'s claim
     await aid(page, 'F3')
     await command(page, `dest ${NAMESPACE}`)
     await command(page, 'prefix demo*')
+    await command(page, 'da')
+    expect(await row(page, 2)).toMatch(/^ SDSF DA .* LINE 1-2 \(2\)$/)
+})
+
+// The demo pods as the cluster has them, once only `count` are left (the ones a scale down stops go away).
+const settleDemo = async (count: number): Promise<void> => {
+    for (let i = 0; i < 60; i++) {
+        const pods = cluster('-n', NAMESPACE, 'get', 'pods', '-l', 'app=demo', '-o', 'jsonpath={.items[*].metadata.name}').split(/\s+/).filter(Boolean)
+        if (pods.length === count) return
+        await page.waitForTimeout(1000)
+    }
+    throw new Error(`the demo pods did not settle at ${count}`)
+}
+
+test('SE edits the fixture\'s Deployment in ISPF EDIT: replicas typed over and saved; a change made meanwhile is DATA CHANGED; back to 2', async () => {
+    test.setTimeout(150_000)
+    const replicas = () => cluster('-n', NAMESPACE, 'get', 'deployment', 'demo', '-o', 'jsonpath={.spec.replicas}')
+    await command(page, 'prefix demo*')
+    await command(page, `dest ${NAMESPACE}`)
+    await command(page, 'da')
+    const [first] = await demoRows()
+    await lineCommand(page, first, 'se')
+    await enter(page)
+    expect(await row(page, 2)).toMatch(/^ EDIT {7}SDSF-E2E\.DEPLOYMENT\(DEMO\) +Columns 00001 00072$/)
+    expect(await row(page, 3)).toMatch(/^ Command ===> +Scroll ===> CSR $/)
+    expect(await row(page, 4)).toMatch(/^ \*{6} \*+ Top of Data \*+$/)
+    expect(await row(page, 5)).toMatch(/^ 000001 apiVersion: apps\/v1/)
+    await shot('edit')
+    // the replicas line, wherever the API server put it: FIND brings it to the screen
+    await editCommand(page, "f 'replicas: 2'")
+    let line = -1
+    for (let r = 4; r < 30 && line < 0; r++) if (/^ \d{6} {3}replicas: 2\s*$/.test(await row(page, r))) line = r
+    expect(line, 'spec.replicas on screen').toBeGreaterThan(0)
+    await clickCell(page, line, 8 + 2 + 'replicas: '.length)
+    await page.keyboard.type('3')
+    await aid(page, 'F3')
+    expect(await row(page, 2)).toMatch(/^ SDSF DA .*SAVED$/)
+    expect(replicas()).toBe('3')
+
+    await lineCommand(page, first, 'se')
+    await enter(page)
+    await editCommand(page, "c 'replicas: 3' 'replicas: 2'")
+    expect(await row(page, 2)).toMatch(/CHANGED$/)
+    // somebody else changes it meanwhile: the save is refused and the text stays
+    cluster('-n', NAMESPACE, 'annotate', 'deployment', 'demo', 'sdsf-e2e/touched=yes', '--overwrite')
+    await editCommand(page, 'save')
+    expect(await row(page, 2)).toMatch(/DATA CHANGED$/)
+    expect(replicas()).toBe('3')
+    await aid(page, 'F12')
+    expect(await row(page, 2)).toMatch(/CHANGES DISCARDED$/)
+
+    await lineCommand(page, first, 'se')
+    await enter(page)
+    await editCommand(page, "c 'replicas: 3' 'replicas: 2'")
+    await aid(page, 'F3')
+    expect(await row(page, 2)).toMatch(/SAVED$/)
+    expect(replicas()).toBe('2')
+    await command(page, 'ulog')
+    const log = await screenText(page)
+    expect(log).toMatch(/SE {2}sdsf-e2e\/demo +SAVED/)
+    expect(log).toMatch(/SE {2}sdsf-e2e\/demo +DATA CHANGED/)
+    await aid(page, 'F3')
+    await settleDemo(2)
     await command(page, 'da')
     expect(await row(page, 2)).toMatch(/^ SDSF DA .* LINE 1-2 \(2\)$/)
 })

@@ -302,6 +302,14 @@ export async function command(page: Page, text: string, key = 'ControlRight'): P
     await aid(page, key)
 }
 
+// A command on ISPF EDIT's command line, whose field starts at column 14 ('Command ===>'), not SDSF's 20.
+export async function editCommand(page: Page, text: string, key = 'ControlRight'): Promise<void> {
+    await clickCell(page, 3, 14)
+    await page.keyboard.press('End')
+    if (text) await page.keyboard.type(text)
+    await aid(page, key)
+}
+
 // Types a line command in the NP column of a screen row.
 export async function lineCommand(page: Page, screenRow: number, text: string): Promise<void> {
     await clickCell(page, screenRow, 1)

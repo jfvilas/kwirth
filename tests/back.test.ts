@@ -10,6 +10,7 @@ import { ESdsfCommand, ESdsfError, ESdsfMetricsState, ESdsfNodeAction, ESdsfNode
 import { isEvictable, mapNode, nodeIdsOf, nodeStatusOf, quantityOf, rolesOf } from '../src/back/NodeMapper'
 import { describeClaim, describeCsr, describeNode, describePriorityClass, describeQuota, describeVolume } from '../src/back/Describe'
 import { mapQuota, percentOf } from '../src/back/QuotaMapper'
+import { apiVersionOf, editableYaml, loadEdited, managedByOf, sameObject, yamlErrorLine, yamlErrorReason } from '../src/back/WorkloadYaml'
 import { isWaitingClaim, mapVolume, mapWaitingClaim } from '../src/back/VolumeMapper'
 import { mapJobClass } from '../src/back/ClassMapper'
 import { isPending, mapRequests } from '../src/back/RequestMapper'
@@ -250,6 +251,16 @@ const pvc = (name: string, namespace: string, volumeName?: string, phase = 'Pend
     status: { phase }
 })
 
+// A Deployment as the API server gives it: with managedFields, a status, and Helm's marks.
+const deployment = () => ({
+    metadata: {
+        name: 'api', namespace: 'shop', resourceVersion: '4711', labels: { 'app.kubernetes.io/managed-by': 'Helm' },
+        managedFields: [{ manager: 'helm', operation: 'Update' }]
+    },
+    spec: { replicas: 2, template: { spec: { containers: [{ name: 'api', image: 'api:2' }] } } },
+    status: { replicas: 2, readyReplicas: 2 }
+})
+
 const daemonPod = (): V1Pod => pod({ metadata: { name: 'proxy-x', namespace: 'kube-system', uid: 'd1', ownerReferences: [{ apiVersion: 'apps/v1', kind: 'DaemonSet', name: 'proxy', uid: 'y', controller: true }] } })
 
 const fakeCluster = (opts: { metrics?: boolean; fail?: { code?: number; body?: string; message?: string }; refuseEvict?: string[] } = {}) => {
@@ -305,7 +316,16 @@ const fakeCluster = (opts: { metrics?: boolean; fail?: { code?: number; body?: s
             readNamespacedJob: (p: unknown) => call('readJob', p, { metadata: { name: 'nightly', namespace: 'shop' }, spec: { template: {} }, status: {} }),
             readNamespacedCronJob: (p: unknown) => call('readCronJob', p, { metadata: { name: 'report', namespace: 'shop' }, spec: { schedule: '0 * * * *', jobTemplate: { spec: { template: {} } } }, status: {} }),
             deleteNamespacedJob: (p: unknown) => call('deleteJob', p, {}),
-            deleteNamespacedCronJob: (p: unknown) => call('deleteCronJob', p, {})
+            deleteNamespacedCronJob: (p: unknown) => call('deleteCronJob', p, {}),
+            replaceNamespacedCronJob: (p: unknown) => call('replaceCronJob', p, {})
+        },
+        appsApi: {
+            readNamespacedDeployment: (p: unknown) => call('readDeployment', p, deployment()),
+            readNamespacedStatefulSet: (p: unknown) => call('readStatefulSet', p, { metadata: { name: 'db', namespace: 'shop' }, spec: {} }),
+            readNamespacedDaemonSet: (p: unknown) => call('readDaemonSet', p, { metadata: { name: 'proxy', namespace: 'shop' }, spec: {} }),
+            replaceNamespacedDeployment: (p: unknown) => call('replaceDeployment', p, {}),
+            replaceNamespacedStatefulSet: (p: unknown) => call('replaceStatefulSet', p, {}),
+            replaceNamespacedDaemonSet: (p: unknown) => call('replaceDaemonSet', p, {})
         },
         schedulingApi: {
             listPriorityClass: () => call('listClasses', undefined, { items: [priorityClass('high', 1000), priorityClass('system-node-critical', 2000001000)] }),
@@ -369,7 +389,9 @@ test('channel data: a cluster channel, no setup of the front metrics list; scope
     assert.ok(c.getChannelScopeLevel('sdsf$read') < c.getChannelScopeLevel('sdsf$cancel'))
     assert.ok(c.getChannelScopeLevel('sdsf$cancel') < c.getChannelScopeLevel('admin'))
     assert.equal(c.getChannelScopeLevel('bogus'), -1)
-    assert.deepEqual(c.getScopeCatalog().map(s => s.scope), ['sdsf$read', 'sdsf$cancel'])
+    assert.deepEqual(c.getScopeCatalog().map(s => s.scope), ['sdsf$read', 'sdsf$cancel', 'sdsf$edit'])
+    assert.ok(c.getChannelScopeLevel('sdsf$cancel') < c.getChannelScopeLevel('sdsf$edit'))
+    assert.ok(c.getChannelScopeLevel('sdsf$edit') < c.getChannelScopeLevel('cluster'))
 })
 
 test('a key without sdsf$read cannot open SDSF, and nothing is registered', async () => {
@@ -1021,4 +1043,113 @@ test('LIST: the JOBNAME of a Job\'s pod is its CronJob, read from the Jobs only 
     ;(o.clusterInfo.batchApi as unknown as { listJobForAllNamespaces: () => Promise<unknown> }).listJobForAllNamespaces = async () => { throw new Error('forbidden') }
     const unread = (await o.run(message(ESdsfCommand.LIST))).pods as { workload: string }[]
     assert.deepEqual(unread.map(p => p.workload), ['nightly', 'once'], 'the Jobs cannot be read: the JOBNAME is the Job\'s, and the list still comes')
+})
+
+// ─── SE: the workload as YAML, and saved back ─────────────────────────────────
+
+test('editableYaml: apiVersion and kind first, without status nor managedFields, the resourceVersion kept', () => {
+    const text = editableYaml(ESdsfObjectKind.DEPLOYMENT, deployment() as never)
+    assert.match(text, /^apiVersion: apps\/v1\nkind: Deployment\nmetadata:\n  name: api\n/)
+    assert.match(text, /resourceVersion: '4711'/)
+    assert.doesNotMatch(text, /managedFields|status:|readyReplicas/)
+    assert.match(text, /\nspec:\n  replicas: 2\n/)
+    assert.equal(apiVersionOf(ESdsfObjectKind.CRONJOB), 'batch/v1')
+    assert.match(editableYaml(ESdsfObjectKind.CRONJOB, {}), /^apiVersion: batch\/v1\nkind: CronJob\nmetadata: \{\}\n$/)
+})
+
+test('managedByOf: Helm, Argo CD and Flux by their marks; nobody otherwise', () => {
+    assert.equal(managedByOf({ labels: { 'app.kubernetes.io/managed-by': 'Helm' } }), 'HELM')
+    assert.equal(managedByOf({ annotations: { 'meta.helm.sh/release-name': 'r' } }), 'HELM')
+    assert.equal(managedByOf({ annotations: { 'argocd.argoproj.io/tracking-id': 'app:apps/Deployment:shop/api' } }), 'ARGOCD')
+    assert.equal(managedByOf({ labels: { 'argocd.argoproj.io/instance': 'app' } }), 'ARGOCD')
+    assert.equal(managedByOf({ labels: { 'kustomize.toolkit.fluxcd.io/name': 'apps' } }), 'FLUX')
+    assert.equal(managedByOf({ labels: { 'app.kubernetes.io/managed-by': 'kubectl' } }), '')
+    assert.equal(managedByOf(undefined), '')
+})
+
+test('the edited text: read as one object, or why not and on which line; it must still be the same object', () => {
+    assert.deepEqual(loadEdited('kind: Deployment\nmetadata:\n  name: api\n'), { kind: 'Deployment', metadata: { name: 'api' } })
+    let caught: unknown
+    try {
+        loadEdited('kind: Deployment\nmetadata:\n  name: [api\n')
+    }
+    catch (err) {
+        caught = err
+    }
+    assert.ok(caught)
+    assert.equal(typeof yamlErrorReason(caught), 'string')
+    assert.equal(yamlErrorLine(caught), 4)
+    assert.equal(yamlErrorReason(new Error('plain')), 'plain')
+    assert.equal(yamlErrorReason('text'), 'text')
+    assert.equal(yamlErrorLine(new Error('no mark')), undefined)
+    const body = { kind: 'Deployment', metadata: { name: 'api', namespace: 'shop' } }
+    assert.equal(sameObject(body, ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), true)
+    assert.equal(sameObject({ kind: 'Deployment', metadata: { name: 'api' } }, ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), true, 'no namespace: the one it was opened in')
+    assert.equal(sameObject({ ...body, kind: 'StatefulSet' }, ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), false)
+    assert.equal(sameObject({ ...body, metadata: { name: 'other', namespace: 'shop' } }, ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), false)
+    assert.equal(sameObject({ ...body, metadata: { name: 'api', namespace: 'vault' } }, ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), false)
+    assert.equal(sameObject(['a'], ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), false)
+    assert.equal(sameObject('text', ESdsfObjectKind.DEPLOYMENT, 'shop', 'api'), false)
+})
+
+const edit = (command: ESdsfCommand, kind: ESdsfObjectKind, extra: Partial<ISdsfMessage> = {}) =>
+    message(command, { objectKind: kind, targetNamespace: 'shop', targetName: 'api', containerName: '', ...extra })
+
+test('READ_YAML: a workload of a namespace the key reaches, with who manages it; not a pod, not another namespace', async () => {
+    const o = await open('sdsf$read:shop:::')
+    const r = await o.run(edit(ESdsfCommand.READ_YAML, ESdsfObjectKind.DEPLOYMENT))
+    assert.equal(r.ok, true)
+    assert.match(String(r.yaml), /^apiVersion: apps\/v1\nkind: Deployment/)
+    assert.equal(r.managedBy, 'HELM')
+    assert.deepEqual(o.calls.at(-1), { method: 'readDeployment', params: { name: 'api', namespace: 'shop' } })
+    for (const [kind, method] of [[ESdsfObjectKind.STATEFULSET, 'readStatefulSet'], [ESdsfObjectKind.DAEMONSET, 'readDaemonSet'], [ESdsfObjectKind.CRONJOB, 'readCronJob']] as const) {
+        assert.equal((await o.run(edit(ESdsfCommand.READ_YAML, kind))).ok, true, kind)
+        assert.equal(o.calls.at(-1)!.method, method)
+    }
+    assert.equal((await o.run(edit(ESdsfCommand.READ_YAML, ESdsfObjectKind.POD))).error, ESdsfError.BAD_REQUEST)
+    assert.equal((await o.run(edit(ESdsfCommand.READ_YAML, ESdsfObjectKind.DEPLOYMENT, { targetNamespace: 'vault' }))).error, ESdsfError.NOT_AUTHORIZED)
+})
+
+const YAML = 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n  namespace: shop\n  resourceVersion: "4711"\nspec:\n  replicas: 3\n'
+
+test('REPLACE_YAML: for sdsf$edit, a dry-run and then the replace, with the body as written', async () => {
+    const reader = await open('sdsf$cancel:shop:::')
+    const refused = await reader.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.DEPLOYMENT, { yaml: YAML }))
+    assert.equal(refused.error, ESdsfError.NOT_AUTHORIZED)
+    assert.match(String(refused.detail), /sdsf\$edit/)
+    assert.equal(reader.calls.some(c => c.method === 'replaceDeployment'), false, 'refused before the API is touched')
+    const o = await open('sdsf$edit:shop:::')
+    const r = await o.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.DEPLOYMENT, { yaml: YAML }))
+    assert.equal(r.ok, true)
+    const replaces = o.calls.filter(c => c.method === 'replaceDeployment').map(c => c.params as { dryRun?: string; body: { spec: { replicas: number }; metadata: { resourceVersion: string } } })
+    assert.deepEqual(replaces.map(p => p.dryRun), ['All', undefined], 'the dry-run first')
+    assert.equal(replaces[1].body.spec.replicas, 3)
+    assert.equal(replaces[1].body.metadata.resourceVersion, '4711', 'the resourceVersion as read: a change made meanwhile is refused')
+    for (const [kind, method, k] of [[ESdsfObjectKind.STATEFULSET, 'replaceStatefulSet', 'StatefulSet'], [ESdsfObjectKind.DAEMONSET, 'replaceDaemonSet', 'DaemonSet'], [ESdsfObjectKind.CRONJOB, 'replaceCronJob', 'CronJob']] as const) {
+        const ok = await o.run(edit(ESdsfCommand.REPLACE_YAML, kind, { yaml: YAML.replace('kind: Deployment', `kind: ${k}`) }))
+        assert.equal(ok.ok, true, kind)
+        assert.equal(o.calls.at(-1)!.method, method)
+    }
+    const admin = await open('admin::::')
+    assert.equal((await admin.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.DEPLOYMENT, { yaml: YAML }))).ok, true, 'admin edits too')
+})
+
+test('REPLACE_YAML refuses what is not the same workload, what cannot be read (with its line), and says CONFLICT when it changed', async () => {
+    const o = await open('sdsf$edit:shop:::')
+    const unreadable = await o.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.DEPLOYMENT, { yaml: 'kind: Deployment\nmetadata:\n  name: [api\n' }))
+    assert.equal(unreadable.error, ESdsfError.BAD_REQUEST)
+    assert.equal(unreadable.errorLine, 4)
+    assert.match(String(unreadable.detail), /^The YAML cannot be read/)
+    const renamed = await o.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.DEPLOYMENT, { yaml: YAML.replace('name: api', 'name: other') }))
+    assert.equal(renamed.error, ESdsfError.BAD_REQUEST)
+    assert.equal(renamed.errorLine, undefined)
+    assert.match(String(renamed.detail), /must still be the Deployment shop\/api/)
+    assert.equal((await o.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.POD, { yaml: YAML }))).error, ESdsfError.BAD_REQUEST)
+    assert.equal(o.calls.some(c => c.method === 'replaceDeployment'), false)
+    ;(o.clusterInfo.appsApi as unknown as { replaceNamespacedDeployment: () => Promise<unknown> }).replaceNamespacedDeployment = async () => {
+        throw Object.assign(new Error('Conflict'), { code: 409, body: JSON.stringify({ message: 'the object has been modified; please apply your changes to the latest version and try again' }) })
+    }
+    const conflict = await o.run(edit(ESdsfCommand.REPLACE_YAML, ESdsfObjectKind.DEPLOYMENT, { yaml: YAML }))
+    assert.equal(conflict.error, ESdsfError.CONFLICT)
+    assert.match(String(conflict.detail), /has been modified/)
 })

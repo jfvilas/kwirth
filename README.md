@@ -95,6 +95,7 @@ option menu. `DA` lists the pods.
 | `?` | List the containers; `S` on one browses its log |
 | `D` | Browse the pod, Job or CronJob described, with its events |
 | `C` · `CA` | Cancel (delete) the pod, Job or CronJob (with its pods), after the Confirm Action window; CA with no grace period |
+| `SE` | Edit the row's workload (its Deployment, StatefulSet, DaemonSet, or the CronJob of a Job) in ISPF EDIT — see below |
 
 On **INIT**, as on SDSF's initiator panel:
 
@@ -126,6 +127,27 @@ confirmation off for the rest of the session. The window does not say what the a
 
 Several line commands in one Enter run as SDSF runs them: the actions to confirm first, one window each,
 then the rest one after the other, each when PF3 comes back from the previous one.
+
+### Editing a workload: `SE` and ISPF EDIT
+
+`SE` on a row of the DA (or of ST) opens its workload's YAML in ISPF EDIT: the Deployment of a pod, its
+StatefulSet or DaemonSet, the CronJob of a Job it ran. The object is shown as `kubectl edit` shows it,
+without `status` and `managedFields`. A bare pod or a Job of its own has no workload to edit: `NOT EDITABLE`.
+
+- **The screen:** `EDIT <NAMESPACE>.<KIND>(<NAME>)`, the columns shown, `Command ===>` and `Scroll ===>`
+  (CSR by default); the line numbers in the prefix area and the text after them, keys and values coloured.
+- **Typing:** over the text directly, with the terminal's insert mode and Erase EOF.
+- **Line commands**, typed over a line number: `I`/`In` insert, `D`/`Dn` delete, `R`/`Rn` repeat, `C`/`Cn`
+  and `M`/`Mn` copy and move to an `A` (after) or `B` (before), and the blocks `DD`, `CC`, `MM`, `RR`. What is
+  not complete yet (one end of a block, a C without A/B) stays pending in its prefix; `RESET` drops it.
+- **Primary commands:** `SAVE`; `END` (PF3) saves when it changed and leaves; `CANCEL` (PF12) leaves without
+  saving; `FIND` and `RFIND` (PF5); `CHANGE from to [ALL]` and `RCHANGE` (PF6); `LOCATE n`; `TOP`, `BOTTOM`,
+  `UP`, `DOWN`, `LEFT`, `RIGHT` and PF7/PF8/PF10/PF11.
+- **Saving** is a replace of the object with the `resourceVersion` it was read with, after a dry-run on the
+  API server: what is deleted in the editor goes. If somebody changed the object meanwhile, `DATA CHANGED`,
+  and the text stays (CANCEL and `SE` again to see it as it is now). A YAML that cannot be read marks its line
+  `==ERR>`. If Helm, Argo CD or Flux manage the object, the editor says so when it opens: their next sync may
+  undo the change. Every save goes to the ULOG.
 
 ## Keyboard
 
@@ -169,6 +191,7 @@ says the metrics are not available.
 |---|---|
 | `sdsf$read` | Open SDSF, list pods, Jobs, CronJobs, nodes, priority classes, pending CSRs, quotas and volumes, browse logs, describe them |
 | `sdsf$cancel` | Also cancel (delete) pods, Jobs and CronJobs |
+| `sdsf$edit` | Also edit workloads with `SE` (Deployments, StatefulSets, DaemonSets, CronJobs) |
 
 `cluster` and `admin` reach everything, and only `admin` starts, halts or drains a node. Pods are always
 limited to the namespaces and pods the access key covers — the Pods count of a node and of a class too. Quotas and waiting claims are those of the namespaces the
@@ -215,6 +238,10 @@ The quotas as resources, with `RES`:
 The volumes and the claims waiting for one, with `SP`:
 
 ![Spool volume display](https://raw.githubusercontent.com/jfvilas/kwirth/master/plugins/sdsf/docs/screenshots/sp.png)
+
+A Deployment in ISPF EDIT, with `SE`:
+
+![ISPF EDIT](https://raw.githubusercontent.com/jfvilas/kwirth/master/plugins/sdsf/docs/screenshots/edit.png)
 
 What the operator did in the session, with `ULOG`:
 

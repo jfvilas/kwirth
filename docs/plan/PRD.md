@@ -272,6 +272,15 @@ y volver, se conservan el panel, el scroll, el PREFIX y el campo de comando.
   - los colores, highlights y AID llevan sus códigos reales del data stream.
 
   El servidor sería un codificador más sobre el mismo motor.
+- **D18** (2026-11-28, el usuario) — **Editar un controller con el EDIT de ISPF.** `SE` (como en SDSF) en la NP
+  del DA o del ST abre el YAML del workload de la fila (Deployment, StatefulSet, DaemonSet o CronJob; un pod o
+  un Job sueltos no se editan) en una pantalla de EDIT de ISPF: prefijo de 6 con los números de línea, 72
+  columnas de datos (124 en el 3278-5), `Top/Bottom of Data`, HILITE de claves y valores. El objeto se ve
+  como en `kubectl edit` (sin `status` ni `managedFields`). Guardar es un **replace** con el
+  `resourceVersion` (no un apply: lo borrado en el editor desaparece; un cambio ajeno da `DATA CHANGED`),
+  precedido de un dry-run en el servidor. Si lo gestiona Helm, ArgoCD o Flux, se avisa al abrir. Hace falta
+  el scope nuevo **`sdsf$edit`** (por encima de `sdsf$cancel`, limitado por namespace; `admin` también).
+  `js-yaml` va en el bundle, como en tasklist.
 - **D17** (2026-11-28, el usuario) — **JOBNAME = controller, StepName = pod, ProcStep = container**, en
   todos los paneles. JOBNAME es el workload de arriba (el Deployment, no su ReplicaSet; el CronJob de un
   Job), compartido por sus réplicas como el de un started task con varios address spaces; StepName, lo que

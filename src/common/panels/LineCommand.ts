@@ -8,12 +8,13 @@ export enum ELineCommand {
     DISPLAY = 'D',             // the object described, in a browse
     CANCEL = 'C',              // delete the pod, Job or CronJob, after confirming
     CANCEL_FORCE = 'CA',       // the same with grace period 0
+    EDIT = 'SE',               // edit the row's workload (Deployment, StatefulSet, DaemonSet, CronJob) in ISPF EDIT
     HALT = 'Z',                // INIT: halt the node (cordon)
     PURGE = 'P'                // INIT: drain the node (cordon and evict its pods)
 }
 
 // What each kind of panel takes.
-export const TABLE_LINE_COMMANDS: ELineCommand[] = [ELineCommand.SELECT, ELineCommand.QUERY, ELineCommand.DISPLAY, ELineCommand.CANCEL, ELineCommand.CANCEL_FORCE]
+export const TABLE_LINE_COMMANDS: ELineCommand[] = [ELineCommand.SELECT, ELineCommand.QUERY, ELineCommand.DISPLAY, ELineCommand.CANCEL, ELineCommand.CANCEL_FORCE, ELineCommand.EDIT]
 export const INIT_LINE_COMMANDS: ELineCommand[] = [ELineCommand.SELECT, ELineCommand.QUERY, ELineCommand.DISPLAY, ELineCommand.HALT, ELineCommand.PURGE]
 // JC: ? is the DA of the class's pods; SR is read-only for now (replying, approving or denying, is for V2).
 export const JC_LINE_COMMANDS: ELineCommand[] = [ELineCommand.QUERY, ELineCommand.DISPLAY]
