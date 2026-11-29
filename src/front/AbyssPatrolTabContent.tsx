@@ -135,7 +135,7 @@ export const AbyssPatrolTabContent: React.FC<IContentProps> = (props: IContentPr
                 outline: 'none',
             }}
         >
-            <Stack direction='row' spacing={1} alignItems='center' sx={{ px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+            <Stack direction='row' spacing={1} sx={{ alignItems: 'center', px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
                 <Chip size='small' label={`Best ${hud.best}`} variant='outlined' />
                 <Box sx={{ flex: 1 }} />
                 <Chip size='small' color='warning' label='paused' sx={{ visibility: hud.paused ? 'visible' : 'hidden' }} />
