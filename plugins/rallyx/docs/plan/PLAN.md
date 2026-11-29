@@ -1,6 +1,6 @@
 # PLAN — Rally-X Plugin
 
-**Estado:** ✅ CERRADO (0.1.1, 2026-10-07). Queda el backlog de abajo.
+**Estado:** ✅ CERRADO (0.1.1, 2026-10-07). Queda el backlog de abajo. Última publicada 0.1.5 (2026-11-29: el juego se queda dentro de una ventana de KubernetesXP y la sigue).
 **Versión:** 0.1.1
 **Tipo:** plugin OSS (scope `@jfvilas`, repo github.com/jfvilas/kwirth). Hasta la 0.1.0 fue privado
 (`@iriaoperae`, registro privado).

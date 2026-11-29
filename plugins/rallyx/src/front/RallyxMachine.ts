@@ -177,6 +177,14 @@ export interface IRallyxGameState {
 export type TOnState = (state: IRallyxGameState) => void
 export type TOnGameOver = (score: number, round: number) => void
 
+// Whether an element is drawn inside a box with a transform: such a box is where its 'position: fixed' is measured from.
+const insideTransformedBox = (element: HTMLElement): boolean => {
+    for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+        if (getComputedStyle(node).transform !== 'none') return true
+    }
+    return false
+}
+
 export class RallyxMachine {
     private hostDiv: HTMLDivElement | undefined
     private iframe: HTMLIFrameElement | undefined
@@ -237,6 +245,17 @@ export class RallyxMachine {
     /** Anchors the iframe to a container in the tab (shows the game). */
     attach(anchor: HTMLElement): void {
         if (!this.hostDiv || !this.iframe) return
+        /*
+            Run inside another plugin's window (KubernetesXP), the tab is drawn in a box with a transform: that box
+            makes 'fixed' its own, so the game cannot be placed by the page's coordinates, and on the body it would
+            sit under the host's windows and stay behind when the window moves. There the game goes inside the
+            anchor, and moves with it. Moving the iframe loads it again: it is done only once, when it is first shown.
+        */
+        if (insideTransformedBox(anchor)) {
+            if (this.hostDiv.parentElement !== anchor) anchor.appendChild(this.hostDiv)
+            this.hostDiv.style.cssText = 'position:absolute; inset:0; z-index:1; display:block; background:#000;'
+            return
+        }
         this.positionOver(anchor)
         this.hostDiv.style.display = 'block'
 
