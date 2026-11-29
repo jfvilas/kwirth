@@ -35,7 +35,7 @@ test('the front compiles (no CRA overlay)', async () => {
 
 test('stopped, explains that it must be started', async () => {
     await expect(page.getByText('Rally-X not started')).toBeVisible({ timeout: 20000 })
-    await expect(page.getByText(/Start the channel .* to play/i)).toBeVisible()
+    await expect(page.getByText(/Start the channel.* to play/i)).toBeVisible()
 })
 
 test('stopped, the game iframe is not present', async () => {

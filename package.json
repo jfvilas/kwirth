@@ -2,7 +2,7 @@
   "id": "rallyx",
   "displayName": "Rally-X",
   "publisher": "@jfvilas",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "tags": [
     "game",
     "arcade"
@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@kwirthmagnify/kwirth-common": "^0.5.76",
-    "@kwirthmagnify/kwirth-common-back": "^0.6.18",
+    "@kwirthmagnify/kwirth-common-back": "^0.6.19",
     "@kwirthmagnify/kwirth-common-front": "^0.5.75"
   },
   "devDependencies": {
