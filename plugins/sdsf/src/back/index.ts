@@ -7,7 +7,7 @@ import {
 import { IChannelInstances } from '@kwirthmagnify/kwirth-common'
 import { IBackChannelObject, IChannel, keyMatchesResource } from '@kwirthmagnify/kwirth-common-back'
 import type { IProviderHandle } from '@kwirthmagnify/kwirth-common-back'
-import type { BatchV1Api, CoreV1Api, CustomObjectsApi, SchedulingV1Api, V1CertificateSigningRequest, V1CertificateSigningRequestList, V1Pod } from '@kubernetes/client-node'
+import type { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, SchedulingV1Api, V1CertificateSigningRequest, V1CertificateSigningRequestList, V1Pod } from '@kubernetes/client-node'
 import { Request, Response } from 'express'
 import {
     CLUSTER_SCOPED_KINDS, ESdsfCommand, ESdsfError, ESdsfMetricsState, ESdsfNodeAction, ESdsfObjectKind, ESdsfScope, ISdsfMessage, ISdsfMessageResponse,
@@ -16,6 +16,7 @@ import {
 import { mapPod } from './PodMapper'
 import { describeClaim, describeCronJob, describeCsr, describeJob, describeNode, describePod, describePriorityClass, describeQuota, describeVolume } from './Describe'
 import { mapQuota } from './QuotaMapper'
+import { EDITABLE_KINDS, editableYaml, loadEdited, managedByOf, sameObject, yamlErrorLine, yamlErrorReason } from './WorkloadYaml'
 import { isWaitingClaim, mapVolume, mapWaitingClaim } from './VolumeMapper'
 import { mapJobClass } from './ClassMapper'
 import { mapRequests } from './RequestMapper'
@@ -34,7 +35,10 @@ export interface ISdsfClusterInfo {
         | 'listNode' | 'readNode' | 'patchNode' | 'createNamespacedPodEviction'
         | 'listResourceQuotaForAllNamespaces' | 'readNamespacedResourceQuota'
         | 'listPersistentVolume' | 'readPersistentVolume' | 'listPersistentVolumeClaimForAllNamespaces' | 'readNamespacedPersistentVolumeClaim'>
-    batchApi: Pick<BatchV1Api, 'listJobForAllNamespaces' | 'listCronJobForAllNamespaces' | 'readNamespacedJob' | 'readNamespacedCronJob' | 'deleteNamespacedJob' | 'deleteNamespacedCronJob'>
+    batchApi: Pick<BatchV1Api, 'listJobForAllNamespaces' | 'listCronJobForAllNamespaces' | 'readNamespacedJob' | 'readNamespacedCronJob' | 'deleteNamespacedJob' | 'deleteNamespacedCronJob'
+        | 'replaceNamespacedCronJob'>
+    appsApi: Pick<AppsV1Api, 'readNamespacedDeployment' | 'readNamespacedStatefulSet' | 'readNamespacedDaemonSet'
+        | 'replaceNamespacedDeployment' | 'replaceNamespacedStatefulSet' | 'replaceNamespacedDaemonSet'>
     schedulingApi: Pick<SchedulingV1Api, 'listPriorityClass' | 'readPriorityClass'>
     // The CSRs: the core has no CertificatesV1Api, and the generic one reaches any group by its path.
     crdApi: Pick<CustomObjectsApi, 'listClusterCustomObject' | 'getClusterCustomObject'>
@@ -67,7 +71,16 @@ const errorText = (err: unknown): string => {
 // The CSRs, through the generic API: their group, version and plural.
 const CSR_RESOURCE = { group: 'certificates.k8s.io', version: 'v1', plural: 'certificatesigningrequests' }
 
-const errorCode = (err: unknown): ESdsfError => (err as { code?: number })?.code === 404 ? ESdsfError.NOT_FOUND : ESdsfError.FAILED
+const errorCode = (err: unknown): ESdsfError => {
+    switch ((err as { code?: number })?.code) {
+        case 404:
+            return ESdsfError.NOT_FOUND
+        case 409:
+            return ESdsfError.CONFLICT
+        default:
+            return ESdsfError.FAILED
+    }
+}
 
 // 'implements IChannel' is what makes the compiler hold this class to the contract.
 export class SdsfChannel implements IChannel {
@@ -291,6 +304,15 @@ export class SdsfChannel implements IChannel {
                 case ESdsfCommand.VOLUMES:
                     return { ...response, ok: true, volumes: await this.volumes(instance) }
 
+                case ESdsfCommand.READ_YAML: {
+                    if (!EDITABLE_KINDS.includes(kind)) return fail(ESdsfError.BAD_REQUEST, `A ${kind} is not edited here`)
+                    const object = await this.readWorkload(kind, targetNamespace, targetName)
+                    return { ...response, ok: true, yaml: editableYaml(kind, object), managedBy: managedByOf(object.metadata) }
+                }
+
+                case ESdsfCommand.REPLACE_YAML:
+                    return await this.replaceYaml(instance, kind, targetNamespace, targetName, message.yaml ?? '', response)
+
                 case ESdsfCommand.DESCRIBE: {
                     switch (kind) {
                         case ESdsfObjectKind.PERSISTENT_VOLUME: {
@@ -419,6 +441,64 @@ export class SdsfChannel implements IChannel {
             const reached = onNode.filter(p => isRunning(p) && keyMatchesResource(instance.accessKey, { namespace: p.metadata?.namespace ?? '', pod: p.metadata?.name ?? '' })).length
             return mapNode(node, ids[i], onNode, reached, usage.nodes.get(name), usage.interval)
         })
+    }
+
+    private readWorkload = async (kind: ESdsfObjectKind, namespace: string, name: string) => {
+        switch (kind) {
+            case ESdsfObjectKind.DEPLOYMENT:
+                return this.clusterInfo.appsApi.readNamespacedDeployment({ name, namespace })
+            case ESdsfObjectKind.STATEFULSET:
+                return this.clusterInfo.appsApi.readNamespacedStatefulSet({ name, namespace })
+            case ESdsfObjectKind.DAEMONSET:
+                return this.clusterInfo.appsApi.readNamespacedDaemonSet({ name, namespace })
+            default:
+                return this.clusterInfo.batchApi.readNamespacedCronJob({ name, namespace })
+        }
+    }
+
+    // One replace of the workload, dry-run ('All') or for real. The body is what the operator wrote, already checked to be the same object.
+    private replaceWorkload = async (kind: ESdsfObjectKind, namespace: string, name: string, body: unknown, dryRun: boolean): Promise<void> => {
+        const options = { name, namespace, ...(dryRun ? { dryRun: 'All' } : {}) }
+        switch (kind) {
+            case ESdsfObjectKind.DEPLOYMENT:
+                await this.clusterInfo.appsApi.replaceNamespacedDeployment({ ...options, body: body as Parameters<AppsV1Api['replaceNamespacedDeployment']>[0]['body'] })
+                return
+            case ESdsfObjectKind.STATEFULSET:
+                await this.clusterInfo.appsApi.replaceNamespacedStatefulSet({ ...options, body: body as Parameters<AppsV1Api['replaceNamespacedStatefulSet']>[0]['body'] })
+                return
+            case ESdsfObjectKind.DAEMONSET:
+                await this.clusterInfo.appsApi.replaceNamespacedDaemonSet({ ...options, body: body as Parameters<AppsV1Api['replaceNamespacedDaemonSet']>[0]['body'] })
+                return
+            default:
+                await this.clusterInfo.batchApi.replaceNamespacedCronJob({ ...options, body: body as Parameters<BatchV1Api['replaceNamespacedCronJob']>[0]['body'] })
+        }
+    }
+
+    /*
+        SAVE of the ISPF editor, for 'sdsf$edit' (the key reaching the namespace was checked before). A replace,
+        not an apply: what the operator deleted goes, and the resourceVersion in the text makes the API server
+        refuse it if the object changed meanwhile (CONFLICT, DATA CHANGED). A dry-run first, so a body the API
+        server would refuse is refused before anything changes.
+    */
+    private replaceYaml = async (instance: IInstance, kind: ESdsfObjectKind, namespace: string, name: string, text: string, response: ISdsfMessageResponse): Promise<ISdsfMessageResponse> => {
+        const fail = (error: ESdsfError, detail: string, errorLine?: number): ISdsfMessageResponse => ({ ...response, ok: false, error, detail, ...(errorLine ? { errorLine } : {}) })
+        if (!this.allows(instance.accessKey, ESdsfScope.EDIT)) {
+            this.backChannelObject.logWarning?.(`Denied edit of ${kind} ${namespace}/${name}: '${ESdsfScope.EDIT}' required`)
+            return fail(ESdsfError.NOT_AUTHORIZED, `Editing requires the '${ESdsfScope.EDIT}' scope`)
+        }
+        if (!EDITABLE_KINDS.includes(kind)) return fail(ESdsfError.BAD_REQUEST, `A ${kind} is not edited here`)
+        let body: unknown
+        try {
+            body = loadEdited(text)
+        }
+        catch (err) {
+            return fail(ESdsfError.BAD_REQUEST, `The YAML cannot be read: ${yamlErrorReason(err)}`, yamlErrorLine(err))
+        }
+        if (!sameObject(body, kind, namespace, name)) return fail(ESdsfError.BAD_REQUEST, `The YAML must still be the ${kind} ${namespace}/${name}`)
+        await this.replaceWorkload(kind, namespace, name, body, true)
+        await this.replaceWorkload(kind, namespace, name, body, false)
+        this.backChannelObject.logInfo?.(`Edited ${kind} ${namespace}/${name}`)
+        return { ...response, ok: true }
     }
 
     /*

@@ -21,6 +21,10 @@ import { dsidOf, IContainerFields, paintContainers } from './panels/ContainersPa
 import { browseHeight, browseRows, browseWidth, paintBrowse, printable, ROW_FIRST_BROWSE } from './panels/BrowsePanel'
 import { eventColor, syslogLine } from './panels/SyslogFormat'
 import { ISdsfUlogEntry, ulogColor, ulogLine } from './panels/UlogFormat'
+import {
+    applyLineCommands, EEditCommand, editCommandOf, editText, findNext, IEditState, indentOf, isChanged, linesOf, mergeWindow, prefixCommandOf
+} from './panels/EditBuffer'
+import { DATA_COL, dataWidth, editRows, paintEdit } from './panels/EditPanel'
 import { ISdsfDataSource } from './SdsfDataSource'
 import {
     ESdsfCommand, ESdsfError, ESdsfJobState, ESdsfMetricsState, ESdsfNodeAction, ESdsfObjectKind, ISdsfContainer, ISdsfEvent, ISdsfJob,
@@ -41,6 +45,7 @@ export enum ESdsfPanel {
     SP = 'sp',                     // the PersistentVolumes, as spool volumes
     CONTAINERS = 'containers',     // the ? panel: a pod's containers
     BROWSE = 'browse',             // a log, a describe or the SYSLOG
+    EDIT = 'edit',                 // ISPF EDIT of a workload's YAML (SE)
     READY = 'ready'                // after END: TSO's READY
 }
 
@@ -132,6 +137,7 @@ const ERROR_MESSAGE: Record<ESdsfError, string> = {
     [ESdsfError.NOT_AUTHORIZED]: 'NOT AUTHORIZED',
     [ESdsfError.NOT_FOUND]: 'NOT FOUND',
     [ESdsfError.BAD_REQUEST]: 'INVALID REQUEST',
+    [ESdsfError.CONFLICT]: 'DATA CHANGED',
     [ESdsfError.FAILED]: 'REQUEST FAILED'
 }
 
@@ -256,6 +262,16 @@ export class SdsfSession {
     private containerFields: IContainerFields['np'] = []
     private browse?: IBrowse
 
+    // EDIT (SE)
+    private edit?: IEditState
+    private editFields: { prefix: number; data: number; line: number; shown: string }[] = []
+    private editScroll = 'CSR'
+    private editErrorLine = -1              // the line marked ==ERR>, where the YAML cannot be read
+    private editCursor?: [number, number]   // where the cursor goes on the next paint: line and column
+    private editFound: [number, number] = [-1, -1]  // where the last FIND or CHANGE was: RFIND and RCHANGE go on from there
+    private changeFrom = ''
+    private changeTo = ''
+
     // READY
     private ready: IReadyState = { lines: [] }
     private readyField = -1
@@ -320,6 +336,10 @@ export class SdsfSession {
 
         if (this.panel === ESdsfPanel.READY) {
             this.readyAttention((value(this.readyField) ?? '').trim())
+            return
+        }
+        if (this.panel === ESdsfPanel.EDIT) {
+            this.editAttention(input, value)
             return
         }
         if (this.confirm) {
@@ -845,6 +865,16 @@ export class SdsfSession {
                 this.panel = ESdsfPanel.CONTAINERS
                 this.finish()
                 return
+            case ELineCommand.EDIT: {
+                const target = this.editTargetOf(next.target)
+                if (!target) {
+                    this.say('NOT EDITABLE', EMessageLevel.WARNING, `${(job ?? next.target.pod)?.workload ?? ''} is not a Deployment, StatefulSet, DaemonSet or CronJob: there is no workload of its own to edit.`)
+                    this.runQueue()
+                    return
+                }
+                this.openEdit(target)
+                return
+            }
             case ELineCommand.DISPLAY:
                 // a pod's or a Job's heading names its JOBNAME, as the table: the JobID tells which one
                 this.openDescribe(this.actionTargetOf(next.target), (job ?? next.target.pod)?.workload ?? '')
@@ -985,6 +1015,413 @@ export class SdsfSession {
             r.failures.push(`${what}: ${text}`)
             this.record(p.command, what, `NO RESPONSE FROM KWIRTH: ${text}`, false)
         }
+    }
+
+    // ── EDIT (SE) ───────────────────────────────────────────────────────────────────────────────────
+
+    /*
+        The workload SE edits from a row: the Deployment of a ReplicaSet's pod, the StatefulSet or DaemonSet of
+        theirs, the CronJob of a Job it ran; on ST, the CronJob itself or the one above a run. undefined when there
+        is none (a bare pod, a Job of its own, a ReplicaSet with no Deployment).
+    */
+    private editTargetOf = (target: ILineTarget): IActionTarget | undefined => {
+        const of = (kind: ESdsfObjectKind, namespace: string, name: string): IActionTarget => ({ kind, namespace, name, jobId: '' })
+        const job = target.job
+        if (job) {
+            if (job.kind === ESdsfObjectKind.CRONJOB) return of(ESdsfObjectKind.CRONJOB, job.namespace, job.name)
+            return job.cronJob ? of(ESdsfObjectKind.CRONJOB, job.namespace, job.cronJob) : undefined
+        }
+        const pod = target.pod
+        if (!pod) return undefined
+        switch (pod.controllerKind) {
+            case 'ReplicaSet':
+                return pod.workload !== pod.controllerName ? of(ESdsfObjectKind.DEPLOYMENT, pod.namespace, pod.workload) : undefined
+            case 'StatefulSet':
+                return of(ESdsfObjectKind.STATEFULSET, pod.namespace, pod.workload)
+            case 'DaemonSet':
+                return of(ESdsfObjectKind.DAEMONSET, pod.namespace, pod.workload)
+            case 'Job':
+                return pod.workload !== pod.controllerName ? of(ESdsfObjectKind.CRONJOB, pod.namespace, pod.workload) : undefined
+            default:
+                return undefined
+        }
+    }
+
+    // Reads the workload as YAML and opens the editor on it; when it cannot be read, back on the table with why.
+    private openEdit = (target: IActionTarget): void => {
+        this.stopAuto()
+        this.source.request({ command: ESdsfCommand.READ_YAML, objectKind: target.kind, targetNamespace: target.namespace, targetName: target.name })
+            .then(response => {
+                if (!response.ok) {
+                    this.sayError(response)
+                    return
+                }
+                const text = response.yaml ?? ''
+                const managedBy = response.managedBy ?? ''
+                this.edit = { target, lines: linesOf(text), original: text, top: -1, left: 0, managedBy, pending: new Map(), cursorLine: -1 }
+                this.editScroll = 'CSR'
+                this.editErrorLine = -1
+                this.editCursor = undefined
+                this.editFound = [-1, -1]
+                this.panel = ESdsfPanel.EDIT
+                if (managedBy) this.say(`MANAGED BY ${managedBy}`, EMessageLevel.WARNING, `The next sync of ${managedBy} may undo what is saved here.`)
+            })
+            .catch(this.sayNoResponse)
+            .finally(() => {
+                if (this.panel !== ESdsfPanel.EDIT && this.queue.length === 0) {
+                    this.panel = this.listPanel
+                    this.refresh([])
+                    return
+                }
+                this.finish()
+            })
+    }
+
+    private leaveEdit = (): void => {
+        this.edit = undefined
+        this.editFields = []
+        this.panel = this.listPanel
+        this.runQueue()
+    }
+
+    // How many lines fit under the command line, the Top of Data mark aside.
+    private editPage = (edit: IEditState): number => editRows(this.terminal.screen) - (edit.top < 0 ? 1 : 0)
+
+    // The line goes to the top when it is not on screen, as FIND and LOCATE do in ISPF.
+    private editShow = (edit: IEditState, line: number): void => {
+        if (line < Math.max(0, edit.top) || line >= Math.max(0, edit.top) + this.editPage(edit)) edit.top = line
+    }
+
+    private editAttention = (input: I3270Input, value: (address: number) => string | undefined): void => {
+        const edit = this.edit
+        if (!edit) return
+        const screen = this.terminal.screen
+        this.editErrorLine = -1
+        this.editCursor = undefined
+        if (input.aid === E3270Aid.CLEAR) {
+            this.finish()
+            return
+        }
+        if (input.aid === E3270Aid.PF1) {
+            this.showLong = this.longMessage !== ''
+            this.finish()
+            return
+        }
+        this.clearMessage()
+        const scroll = value(this.fields.scroll)
+        if (scroll !== undefined) this.editScroll = scroll.trim().toUpperCase() || 'CSR'
+        const command = parsePrimaryCommand(value(this.fields.command) ?? this.command)
+        this.command = ''
+        if (command.verb !== EPrimaryCommand.NONE && command.verb !== EPrimaryCommand.AMOUNT && command.verb !== EPrimaryCommand.RETRIEVE) this.remember(command.text)
+
+        // what was typed over the data, then over the line numbers, as ISPF reads them: the text first
+        const width = dataWidth(screen)
+        for (const row of this.editFields) {
+            const typed = value(row.data)
+            if (typed !== undefined) edit.lines[row.line] = mergeWindow(edit.lines[row.line], typed, edit.left, width)
+        }
+        const typedCommands = new Map<number, string>()
+        for (const row of this.editFields) {
+            const typed = row.prefix < 0 ? undefined : value(row.prefix)
+            if (typed !== undefined) typedCommands.set(row.line, prefixCommandOf(typed, row.shown))
+        }
+        const lineError = applyLineCommands(edit, typedCommands)
+        if (lineError) {
+            this.say(lineError, EMessageLevel.ERROR, 'I, D, R, C, M with A or B, and the blocks DD, CC, MM and RR. RESET drops what is pending.')
+        }
+        else if (edit.pending.size > 0) {
+            this.say('COMMAND PENDING', EMessageLevel.INFO, 'Complete it: the other end of the block, or A/B for a C or an M. RESET drops it.')
+        }
+        if (edit.cursorLine >= 0) {
+            this.editShow(edit, edit.cursorLine)
+            this.editCursor = [edit.cursorLine, indentOf(edit.lines, edit.cursorLine)]
+        }
+
+        switch (input.aid) {
+            case E3270Aid.PF3:
+                this.editEnd()
+                return
+            case E3270Aid.PF12:
+                this.editCancel()
+                return
+            case E3270Aid.PF5:
+                this.editFind(true)
+                this.finish()
+                return
+            case E3270Aid.PF6:
+                this.editChange(this.changeFrom, this.changeTo, false, true)
+                this.finish()
+                return
+            case E3270Aid.PF7:
+            case E3270Aid.PF8:
+                this.editScrollBy(edit, command.verb === EPrimaryCommand.AMOUNT ? command.args[0] : this.editScroll, input.aid === E3270Aid.PF8, input.cursor)
+                this.finish()
+                return
+            case E3270Aid.PF10:
+            case E3270Aid.PF11:
+                this.editSideways(edit, command.verb === EPrimaryCommand.AMOUNT ? command.args[0] : this.editScroll, input.aid === E3270Aid.PF11, input.cursor)
+                this.finish()
+                return
+            default:
+                break
+        }
+        this.editCommand(edit, command, input.cursor)
+    }
+
+    // A primary command typed on the editor's command line (with Enter).
+    private editCommand = (edit: IEditState, command: IPrimaryCommand, cursor: number): void => {
+        switch (command.verb) {
+            case EPrimaryCommand.NONE:
+            case EPrimaryCommand.AMOUNT:
+                break
+            case EPrimaryCommand.END:
+            case EPrimaryCommand.RETURN:
+                this.editEnd()
+                return
+            case EPrimaryCommand.RETRIEVE:
+                this.retrieveCommand()
+                break
+            case EPrimaryCommand.TOP:
+                edit.top = -1
+                break
+            case EPrimaryCommand.BOTTOM:
+                this.editScrollBy(edit, 'MAX', true, cursor)
+                break
+            case EPrimaryCommand.UP:
+            case EPrimaryCommand.DOWN:
+                this.editScrollBy(edit, (command.args[0] ?? this.editScroll).toUpperCase(), command.verb === EPrimaryCommand.DOWN, cursor)
+                break
+            case EPrimaryCommand.LEFT:
+            case EPrimaryCommand.RIGHT:
+                this.editSideways(edit, (command.args[0] ?? this.editScroll).toUpperCase(), command.verb === EPrimaryCommand.RIGHT, cursor)
+                break
+            case EPrimaryCommand.FIND: {
+                const text = command.args.join(' ')
+                if (!text) {
+                    this.invalid(command, 'ENTER A FIND STRING')
+                    break
+                }
+                this.findText = text
+                this.editFound = [-1, -1]
+                this.editFind(false)
+                break
+            }
+            case EPrimaryCommand.RFIND:
+                this.editFind(true)
+                break
+            default: {
+                const verb = editCommandOf(command.text.split(/\s+/)[0] ?? '')
+                switch (verb) {
+                    case EEditCommand.SAVE:
+                        this.editSave(false)
+                        return
+                    case EEditCommand.CANCEL:
+                        this.editCancel()
+                        return
+                    case EEditCommand.RESET:
+                        edit.pending = new Map()
+                        this.clearMessage()
+                        break
+                    case EEditCommand.LOCATE: {
+                        const line = Number(command.args[0])
+                        if (!Number.isInteger(line) || line < 0) {
+                            this.invalid(command, 'INVALID LINE NUMBER')
+                            break
+                        }
+                        edit.top = line === 0 ? -1 : Math.min(line, edit.lines.length) - 1
+                        break
+                    }
+                    case EEditCommand.CHANGE: {
+                        const all = command.args.length > 2 && command.args[command.args.length - 1].toUpperCase() === 'ALL'
+                        if (command.args.length < 2) {
+                            this.invalid(command, 'ENTER A CHANGE STRING')
+                            break
+                        }
+                        this.changeFrom = command.args[0]
+                        this.changeTo = command.args[1]
+                        this.editChange(this.changeFrom, this.changeTo, all, false)
+                        break
+                    }
+                    case EEditCommand.RCHANGE:
+                        this.editChange(this.changeFrom, this.changeTo, false, true)
+                        break
+                    default:
+                        this.invalid(command)
+                }
+            }
+        }
+        this.finish()
+    }
+
+    private editScrollBy = (edit: IEditState, amount: string, down: boolean, cursor: number): void => {
+        const page = this.editPage(edit)
+        const first = this.editFields[0]
+        const cursorRow = first ? this.terminal.screen.rowOf(cursor) - this.terminal.screen.rowOf(first.data) : -1
+        const rows = this.rowsFor(amount, down, page, cursorRow)
+        if (rows === undefined) return
+        if (rows === 'MAX') {
+            edit.top = down ? Math.max(0, edit.lines.length - editRows(this.terminal.screen)) : -1
+            return
+        }
+        edit.top = down ? Math.min(edit.top + rows, Math.max(0, edit.lines.length - 1)) : Math.max(-1, edit.top - rows)
+    }
+
+    private editSideways = (edit: IEditState, amount: string, right: boolean, cursor: number): void => {
+        const width = dataWidth(this.terminal.screen)
+        const widest = edit.lines.reduce((w, l) => Math.max(w, l.length), 0)
+        let cols: number
+        switch (amount) {
+            case 'PAGE':
+                cols = width
+                break
+            case 'HALF':
+                cols = Math.floor(width / 2)
+                break
+            case 'DATA':
+                cols = width - 1
+                break
+            case 'CSR': {
+                const col = this.terminal.screen.colOf(cursor) - DATA_COL
+                cols = col > 0 && col < width ? (right ? col : width - 1 - col) : width
+                break
+            }
+            case 'M':
+            case 'MAX':
+                edit.left = right ? Math.max(0, widest - width) : 0
+                return
+            default:
+                if (!/^\d+$/.test(amount)) {
+                    this.say('INVALID SCROLL AMOUNT', EMessageLevel.ERROR, `'${amount}' is not PAGE, HALF, DATA, CSR, MAX or a number.`)
+                    return
+                }
+                cols = Number(amount)
+        }
+        edit.left = right ? Math.min(edit.left + cols, Math.max(0, widest - 1)) : Math.max(0, edit.left - cols)
+    }
+
+    // FIND in the editor: the next place from the last one found (or from the top line shown), case aside.
+    private editFind = (again: boolean): void => {
+        const edit = this.edit
+        if (!edit) return
+        if (!this.findText) {
+            this.say('NO PREVIOUS FIND', EMessageLevel.ERROR, 'RFIND (PF5) repeats a FIND: there has been none yet.')
+            return
+        }
+        const [fromLine, fromCol] = this.editFound[0] >= 0 ? this.editFound : [Math.max(0, edit.top), 0]
+        const [line, col] = findNext(edit.lines, this.findText, fromLine, fromCol, again && this.editFound[0] >= 0)
+        if (line < 0) {
+            this.say('NOT FOUND', EMessageLevel.WARNING, `'${this.findText}' is not in the data.`)
+            return
+        }
+        this.editFound = [line, col]
+        this.editShow(edit, line)
+        this.editCursor = [line, col]
+        this.say(`CHARS '${this.findText}' FOUND`.slice(0, 30), EMessageLevel.INFO)
+    }
+
+    // CHANGE from to [ALL], case aside; RCHANGE (PF6) changes the next one.
+    private editChange = (from: string, to: string, all: boolean, again: boolean): void => {
+        const edit = this.edit
+        if (!edit) return
+        if (!from) {
+            this.say('NO PREVIOUS CHANGE', EMessageLevel.ERROR, 'RCHANGE (PF6) repeats a CHANGE: there has been none yet.')
+            return
+        }
+        if (all) {
+            const pattern = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+            let count = 0
+            edit.lines = edit.lines.map(l => l.replace(pattern, () => {
+                count++
+                return to
+            }))
+            if (count === 0) this.say('NOT FOUND', EMessageLevel.WARNING, `'${from}' is not in the data.`)
+            else this.say(`CHARS '${from}' CHANGED`.slice(0, 30), EMessageLevel.INFO, `${count} occurrence(s) changed.`)
+            return
+        }
+        const [fromLine, fromCol] = this.editFound[0] >= 0 ? this.editFound : [Math.max(0, edit.top), 0]
+        const [line, col] = findNext(edit.lines, from, fromLine, fromCol, again && this.editFound[0] >= 0)
+        if (line < 0) {
+            this.say('NOT FOUND', EMessageLevel.WARNING, `'${from}' is not in the data.`)
+            return
+        }
+        const text = edit.lines[line]
+        edit.lines[line] = text.slice(0, col) + to + text.slice(col + from.length)
+        this.editFound = [line, col + Math.max(0, to.length - 1)]
+        this.editShow(edit, line)
+        this.editCursor = [line, col]
+        this.findText = from
+        this.say(`CHARS '${from}' CHANGED`.slice(0, 30), EMessageLevel.INFO)
+    }
+
+    // END (PF3): saved when it changed, as ISPF does, then back on the table; unchanged, just back.
+    private editEnd = (): void => {
+        const edit = this.edit
+        if (!edit) return
+        if (isChanged(edit)) {
+            this.editSave(true)
+            return
+        }
+        this.leaveEdit()
+    }
+
+    // CANCEL (PF12): back on the table, the changes dropped.
+    private editCancel = (): void => {
+        const edit = this.edit
+        if (!edit) return
+        if (isChanged(edit)) {
+            this.record(ELineCommand.EDIT, `${edit.target.namespace}/${edit.target.name}`, 'DISCARDED', true)
+            this.say('CHANGES DISCARDED', EMessageLevel.INFO, 'CANCEL leaves the editor without saving.')
+        }
+        this.leaveEdit()
+    }
+
+    /*
+        SAVE: the text over the workload (the back makes it a dry-run and a replace). A YAML it cannot read marks
+        its line ==ERR>; a change made by somebody else meanwhile is DATA CHANGED, and the text stays to be kept
+        elsewhere or dropped (CANCEL, then SE again shows the object as it is now). Saved, the text is read again:
+        it carries the new resourceVersion, and what the API server filled in.
+    */
+    private editSave = (exit: boolean): void => {
+        const edit = this.edit
+        if (!edit) return
+        const t = edit.target
+        const what = `${t.namespace}/${t.name}`
+        const request: ISdsfRequest = { objectKind: t.kind, targetNamespace: t.namespace, targetName: t.name, command: ESdsfCommand.REPLACE_YAML, yaml: editText(edit) }
+        this.source.request(request)
+            .then(async response => {
+                if (!response.ok) {
+                    const error = response.error ?? ESdsfError.FAILED
+                    if (error === ESdsfError.BAD_REQUEST && response.errorLine) {
+                        this.editErrorLine = response.errorLine - 1
+                        this.editShow(edit, this.editErrorLine)
+                        this.say('INVALID YAML', EMessageLevel.ERROR, response.detail ?? '')
+                    }
+                    else if (error === ESdsfError.CONFLICT) {
+                        this.say(ERROR_MESSAGE[error], EMessageLevel.ERROR, `${t.kind} ${what} changed since it was opened. CANCEL and SE again to see it as it is now.`)
+                    }
+                    else {
+                        this.sayError(response)
+                    }
+                    this.record(ELineCommand.EDIT, what, `${ERROR_MESSAGE[error]}: ${response.detail ?? ''}`, false)
+                    return
+                }
+                this.record(ELineCommand.EDIT, what, 'SAVED', true)
+                this.say('SAVED', EMessageLevel.INFO, `${t.kind} ${what} replaced.`)
+                if (exit) {
+                    this.leaveEdit()
+                    return
+                }
+                const fresh = await this.source.request({ command: ESdsfCommand.READ_YAML, objectKind: t.kind, targetNamespace: t.namespace, targetName: t.name })
+                if (fresh.ok && fresh.yaml !== undefined) {
+                    edit.lines = linesOf(fresh.yaml)
+                    edit.original = fresh.yaml
+                    edit.top = Math.min(edit.top, Math.max(-1, edit.lines.length - 1))
+                }
+            })
+            .catch(this.sayNoResponse)
+            .finally(() => {
+                if (this.panel === ESdsfPanel.EDIT) this.finish()
+            })
     }
 
     private openLog = (pod: ISdsfPod, container: ISdsfContainer, back: ESdsfPanel): void => {
@@ -1726,6 +2163,20 @@ export class SdsfSession {
                 screen.cursor = browse.found && browse.found.index === browse.top
                     ? screen.address(ROW_FIRST_BROWSE, 1 + browse.found.col - browse.left)
                     : this.fields.command + 1
+                return
+            }
+            case ESdsfPanel.EDIT: {
+                const edit = this.edit
+                if (!edit) return
+                const fields = paintEdit(painter, edit, this.command, this.editScroll, this.message, this.messageLevel,
+                    this.showLong ? this.longMessage : '', this.editErrorLine)
+                this.fields = { command: fields.command, scroll: fields.scroll }
+                this.editFields = fields.rows
+                const target = this.editCursor
+                const row = target ? fields.rows.find(r => r.line === target[0]) : undefined
+                screen.cursor = row && target && target[1] >= edit.left && target[1] < edit.left + dataWidth(screen)
+                    ? screen.wrap(row.data + 1 + target[1] - edit.left)
+                    : fields.command + 1
                 return
             }
             case ESdsfPanel.READY:

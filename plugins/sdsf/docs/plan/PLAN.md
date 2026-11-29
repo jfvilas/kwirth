@@ -261,6 +261,30 @@ Se publica cada stream con su versión.
   (sustituye a `MODEL3_ROWS`/`MODEL3_COLS`) y los campos `model` y `display` de `ISdsfInstanceConfig`;
   `display` en `ISdsfData`.
 
+**S15 — El EDIT de ISPF para un controller (`SE`, D18)** · ✅ HECHO (2026-11-28), pendiente de QA, como 0.13.0.
+- **Entrada:** `SE` en la NP del DA (el workload del pod) o del ST (el CronJob, desde él o desde una de sus
+  ejecuciones). Un pod o un Job sueltos dan `NOT EDITABLE`.
+- **Pantalla:** `EDIT <NS>.<KIND>(<NAME>)` y `Columns 00001 00072`; `Command ===>` y `Scroll ===> CSR`;
+  prefijo de 6 (`000001`…) y datos en el ancho del modelo; marcas de Top/Bottom; HILITE (claves turquesa,
+  valores verdes); aviso amarillo si lo gestiona Helm, ArgoCD o Flux.
+- **Comandos primarios:** `SAVE`, `END`/PF3 (guarda si cambió y sale), `CANCEL`/PF12, `FIND`/PF5,
+  `CHANGE`/PF6 (con `ALL`), `RESET`, `LOCATE n`, `UP`/`DOWN`/`TOP`/`BOTTOM`/`LEFT`/`RIGHT` y PF7/PF8/PF10/PF11.
+- **Comandos de línea:** `I`/`In`, `D`/`Dn`, `R`/`Rn`, `C`/`M` con `A`/`B`, y los bloques `DD`, `CC`, `MM`,
+  `RR`. Lo incompleto se queda pendiente en el prefijo, como en ISPF.
+- **Guardar:** el YAML tiene que seguir siendo el mismo objeto; dry-run y luego `replace` con su
+  `resourceVersion`. YAML mal formado: `INVALID YAML` con la línea; conflicto: `DATA CHANGED`. Al ULOG.
+- **Back:** `READ_YAML` y `REPLACE_YAML` con `appsApi`/`batchApi` del core (solo `import type`); `js-yaml`
+  en el bundle. Scope nuevo `sdsf$edit`.
+- **Tipos** (validados por el usuario): `ESdsfScope.EDIT`, `ESdsfPanel.EDIT`, `ELineCommand.EDIT = 'SE'`,
+  `ESdsfCommand.READ_YAML`/`REPLACE_YAML`, `yaml` en la petición, `yaml`/`managedBy`/`errorLine` en la
+  respuesta, `IEditState`, `EEditLineCommand`, `ESdsfObjectKind.DEPLOYMENT`/`STATEFULSET`/`DAEMONSET` (el kind
+  del workload que se lee y se guarda) y `ESdsfError.CONFLICT` (el replace rechazado por `resourceVersion`,
+  que la sesión dice como `DATA CHANGED`). **⚠️ A validar** (salieron al programarlo): `IEditState` gana
+  `pending` (los comandos de línea incompletos, en su prefijo) y `cursorLine` (dónde deja el cursor una `I`);
+  `EEditCommand` (SAVE, CANCEL, CHANGE, RCHANGE, RESET, LOCATE), que estaba en la propuesta y faltaba aquí.
+  El `dryRun` de la petición no hizo falta: el back hace el dry-run y el replace en el mismo `REPLACE_YAML`.
+- **V2:** `UNDO`, `COLS`, `EXCLUDE`, etiquetas, `HEX`, crear objetos.
+
 **S14 — JOBNAME = controller, StepName = pod, ProcStep = container (D17)** · ✅ VALIDADO (2026-11-28), publicado como 0.12.0.
 - **Back:** `ISdsfPod` y `ISdsfJob` ganan `workload` y `step`. El workload de un pod: el Deployment (el
   ReplicaSet sin su `pod-template-hash`, sin leer el ReplicaSet), el StatefulSet, el DaemonSet, el Job o el
