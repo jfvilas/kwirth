@@ -143,8 +143,8 @@ export const WebampTabContent: React.FC<IContentProps> = (props: IContentProps) 
             }}
         >
             {hud.started &&
-            <Stack direction='row' spacing={1} alignItems='center'
-                sx={{ px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+            <Stack direction='row' spacing={1}
+                sx={{ alignItems: 'center', px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
                 <Chip size='small' label='Webamp' />
                 <Box sx={{ flex: 1 }} />
                 {hud.paused && <Chip size='small' color='warning' label='paused' />}
@@ -183,7 +183,7 @@ export const WebampTabContent: React.FC<IContentProps> = (props: IContentProps) 
                                 <ListItemText
                                     primary={stream.name || stream.url}
                                     secondary={stream.url}
-                                    secondaryTypographyProps={{ noWrap: true, sx: { fontSize: '0.7rem', color: 'text.disabled' } }}
+                                    slotProps={{ secondary: { noWrap: true, sx: { fontSize: '0.7rem', color: 'text.disabled' } } }}
                                 />
                             </ListItemButton>
                         ))}
