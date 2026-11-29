@@ -360,8 +360,8 @@ export const AsteroidsTabContent: React.FC<IContentProps> = (props: IContentProp
             {/* The topbar only makes sense with the channel running: stopped it would be a 'Score 0 / Lives 0 /
                 Level 0' that tells nothing and competes with the message saying it has to be started. */}
             {hud.started &&
-            <Stack direction='row' spacing={1} alignItems='center'
-                sx={{ px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+            <Stack direction='row' spacing={1}
+                sx={{ alignItems: 'center', px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
                 <Chip size='small' label={`Score ${hud.score}`} />
                 <Chip size='small' label={`Lives ${hud.lives}`} variant='outlined' />
                 <Chip size='small' label={`Level ${hud.level}`} variant='outlined' />
@@ -419,7 +419,7 @@ export const AsteroidsTabContent: React.FC<IContentProps> = (props: IContentProp
                                     {hud.score} points — you made the table
                                 </Typography>
                                 {/* An alias is no longer typed: the table entry is signed by the logged-in user. */}
-                                <Stack direction='row' spacing={1} sx={{ mt: 1 }} alignItems='center'>
+                                <Stack direction='row' spacing={1} sx={{ mt: 1, alignItems: 'center' }}>
                                     <Typography variant='caption' sx={{ flex: 1 }}>
                                         Saving as <b>{playerName}</b>
                                     </Typography>
@@ -438,7 +438,7 @@ export const AsteroidsTabContent: React.FC<IContentProps> = (props: IContentProp
             }
 
             {hud.started && asteroidsConfig?.touchControls &&
-                <Stack direction='row' spacing={1} justifyContent='center' sx={{ p: 1, flexShrink: 0 }}>
+                <Stack direction='row' spacing={1} sx={{ justifyContent: 'center', p: 1, flexShrink: 0 }}>
                     <Button variant='outlined' size='small'
                         onPointerDown={press('turn', -1)} onPointerUp={press('turn', 0)} onPointerLeave={press('turn', 0)}>◀</Button>
                     <Button variant='outlined' size='small'
