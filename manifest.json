@@ -2,6 +2,21 @@
   {
     "extensionType": "plugin",
     "id": "tasklist",
+    "version": "0.2.1",
+    "tags": [
+      "operations",
+      "kubernetes",
+      "emulator"
+    ],
+    "name": "KubernetesXP",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-tasklist/-/kwirth-plugin-tasklist-0.2.1.tgz",
+    "description": "KubernetesXP channel plugin for Kwirth - a small XP desktop over a Kubernetes cluster: the Task Manager (pods are processes, Deployments, StatefulSets and DaemonSets are applications, nodes are CPUs and network adapters, namespaces are users), Notepad (logs and YAML), 3270 and 5250 terminals, a real web browser (your own Chromium in a pod) with your web apps in windows of their own, Kwirth programs (Magnify, games, Webamp) in windows, a Recycle Bin, a taskbar and a Start menu",
+    "icon": "<svg viewBox='0 0 24 24'><path fill='currentColor' fill-rule='evenodd' d='M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v10h16V5zM9 19h6v2H9zM6 11h2v3H6zm4-3h2v6h-2zm4-2h2v8h-2z'/></svg>",
+    "website": "https://github.com/jfvilas/kwirth/tree/master/plugins/tasklist"
+  },
+  {
+    "extensionType": "plugin",
+    "id": "tasklist",
     "version": "0.1.1",
     "tags": [
       "operations",
@@ -497,6 +512,20 @@
   {
     "extensionType": "plugin",
     "id": "webamp",
+    "version": "0.1.5",
+    "tags": [
+      "media",
+      "music"
+    ],
+    "name": "Webamp",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-webamp/-/kwirth-plugin-webamp-0.1.5.tgz",
+    "description": "Webamp music player channel plugin for Kwirth - a Winamp 2 clone running in a Kwirth tab, with drag-and-drop audio and skin support",
+    "icon": "<svg viewBox='0 0 24 24' fill='currentColor'><path d='M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3z'/></svg>",
+    "website": "https://kwirthmagnify.dev"
+  },
+  {
+    "extensionType": "plugin",
+    "id": "webamp",
     "version": "0.1.4",
     "tags": [
       "media",
@@ -553,6 +582,20 @@
   {
     "extensionType": "plugin",
     "id": "rallyx",
+    "version": "0.1.5",
+    "tags": [
+      "game",
+      "arcade"
+    ],
+    "name": "Rally-X",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-rallyx/-/kwirth-plugin-rallyx-0.1.5.tgz",
+    "description": "Rally-X arcade game channel plugin for Kwirth - a classic 1980s rally maze game playable in a Kwirth tab, with per-tab persistent game state and high-score table",
+    "icon": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3'/><path d='M12 9V3M9 12H3M15 12h6'/></svg>",
+    "website": "https://kwirthmagnify.dev"
+  },
+  {
+    "extensionType": "plugin",
+    "id": "rallyx",
     "version": "0.1.4",
     "tags": [
       "game",
@@ -604,6 +647,20 @@
     "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-rallyx/-/kwirth-plugin-rallyx-0.1.1.tgz",
     "description": "Rally-X arcade game channel plugin for Kwirth - a classic 1980s rally maze game playable in a Kwirth tab, with per-tab persistent game state and high-score table",
     "icon": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3'/><path d='M12 9V3M9 12H3M15 12h6'/></svg>",
+    "website": "https://kwirthmagnify.dev"
+  },
+  {
+    "extensionType": "plugin",
+    "id": "pacman",
+    "version": "0.1.6",
+    "tags": [
+      "game",
+      "arcade"
+    ],
+    "name": "Pac-Man",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-pacman/-/kwirth-plugin-pacman-0.1.6.tgz",
+    "description": "Pac-Man channel plugin for Kwirth - the classic arcade game playable in a Kwirth tab, with per-tab persistent game state",
+    "icon": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20.32 8.56A9 9 0 1 0 20.32 15.44L12 12Z' fill='currentColor' stroke='none'/></svg>",
     "website": "https://kwirthmagnify.dev"
   },
   {
