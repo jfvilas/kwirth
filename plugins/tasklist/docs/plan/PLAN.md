@@ -1,11 +1,11 @@
 # Task Manager — plan
 
-> **ESTADO — CERRADO** (2026-11-29). Publicado como **`plugin/tasklist@0.2.1`** (npm `@jfvilas/kwirth-plugin-tasklist`,
+> **ESTADO — CERRADO** (2026-11-29). Publicado como **`plugin/tasklist@0.2.2`** (npm `@jfvilas/kwirth-plugin-tasklist`,
 > manifest raíz de jfvilas), con el nombre visible **KubernetesXP**. La 0.1.0 (2026-11-27) llevó S1, S2 y todo lo pedido
 > en su QA (§5); la 0.1.1, el menú de start de XP, el Control Panel y el arranque sin Task Manager (D22–D24, §5); la
-> 0.2.1, los terminales 3270/5250, el Web Browser remoto con varias PWAs a la vez (imagen
-> `jfvilas/kubernetesxp-browser:0.2.0`), los programas de otros plugins (Magnify, Games, Webamp, Spectrum), la Papelera
-> y los iconos movibles (D25–D36). Lo que queda está en el backlog (§6). Cuelga del [PRD](PRD.md) (D1–D36) y
+> 0.2.1, los terminales 3270/5250, el Web Browser remoto con varias PWAs a la vez, los programas de otros plugins (Magnify, Games, Webamp, Spectrum), la Papelera
+> y los iconos movibles (D25–D36); la 0.2.2, la imagen del navegador donde de verdad está publicada
+> (`jfvilasoutlook/kubernetesxp-browser:0.2.0` en Docker Hub). Lo que queda está en el backlog (§6). Cuelga del [PRD](PRD.md) (D1–D36) y
 > no repite ni su problema ni sus decisiones de producto. **D15: es diversión, no negocio.**
 >
 > **Dónde vive:** `~/github/kwirth/plugins/tasklist`, repo anidado (rama `master`, identidad `jfvilas`) **sin

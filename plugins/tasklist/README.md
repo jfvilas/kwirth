@@ -128,7 +128,7 @@ others. Each window's page is the window's size: resize or maximise it and the p
 How it works:
 
 - The first time, KubernetesXP creates the namespace `kubernetesxp-browsers`, a NetworkPolicy and a pod for you from
-  the image `jfvilas/kubernetesxp-browser` (Debian, Chromium, Xvfb, x11vnc). The pod has no service account token, no
+  the image `jfvilasoutlook/kubernetesxp-browser` on Docker Hub (Debian, Chromium, Xvfb, x11vnc). The pod has no service account token, no
   privileges and limits of 2 CPUs and 2.5 GiB; the NetworkPolicy lets nothing in and lets it out only to the internet
   (not to the cluster, nor to private networks).
 - Each window is a Chromium window of its own, and its screen shows only that window's page.
@@ -235,8 +235,9 @@ npm run build      # typecheck + dist/
 npm test           # unit tests; COVERAGE=1 npm test for c8 coverage
 ```
 
-The browser's image is built from `browser/` (`docker build -t jfvilas/kubernetesxp-browser:0.2.0 browser`); for a
-local k3d cluster, `k3d image import jfvilas/kubernetesxp-browser:0.2.0 -c <cluster>`.
+The browser's image is built from `browser/` (`docker build -t jfvilasoutlook/kubernetesxp-browser:0.2.0 browser`) and
+published on Docker Hub; to try a new one on a local k3d cluster before publishing it,
+`k3d image import jfvilasoutlook/kubernetesxp-browser:<version> -c <cluster>`.
 
 The e2e (`e2e/`, Playwright) runs against a live Kwirth with its own `.creds.json`; it creates the `tasklist-e2e`
 and `tasklist-e2e-logoff` namespaces and deletes them at the end. Everything it ends, creates or logs off is its
