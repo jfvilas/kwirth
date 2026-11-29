@@ -150,6 +150,15 @@ const CSS = `
 .tl-cp-applet.tl-disabled .tl-cp-icon { filter: grayscale(.55) opacity(.6); }
 .tl-cp-icon { width: 32px; height: 32px; }
 
+/* the 3270 Terminal: an emulator's toolbar, and a screen box whose transform makes the embedded terminal's
+   'position: fixed' (its full screen) relative to the box, so it fills the window and nothing else */
+.tl-term-toolbar { display: flex; gap: 2px; padding: 3px 4px; background: #ece9d8; border-top: 1px solid #fff; border-bottom: 1px solid #aca899; }
+.tl-term-screen { flex: 1; min-height: 0; position: relative; transform: translateZ(0); overflow: hidden; background: #000; }
+.tl-term-off { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #2fe04a; font-family: monospace; font-size: 13px; }
+.tl-term-fieldset { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0 0; }
+.tl-radio { display: flex; align-items: center; gap: 5px; }
+.tl-frame.tl-term { padding: 0; }
+
 /* the window is resized by its edges and corners, which only change the pointer, as XP's */
 .tl-resize { position: absolute; z-index: 5; }
 .tl-resize-n { top: -3px; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }

@@ -197,6 +197,15 @@ conservan la pestaña activa, el orden, las columnas, la selección y la histori
 - **D24** (2026-11-28, el usuario) — **El escritorio arranca sin el Task Manager abierto**: solo la taskbar; se abre desde
   Start. Al conectar se pide una única foto (el menú de start necesita los permisos para Run... y los namespaces para
   Create New Task); los refrescos periódicos empiezan al abrir el Task Manager.
+- **D25** (2026-11-29, el usuario) — **3270 Terminal**: un programa del escritorio (start, All Programs, taskbar) cuya
+  pantalla es el **plugin SDSF**, ejecutado dentro como Magnify ejecuta los canales de sus ventanas (`frontChannels`,
+  su propio WebSocket, el START). Ventana XP estándar con los menús, la barra y la barra de estado de un emulador
+  (tomados de Quick3270, sin su nombre: es comercial). **Session → Connect** pide modelo (24x80, 32x80, 27x132) y
+  colour o green phosphor, que es el setup de SDSF; Disconnect y cerrar la ventana paran SDSF. SDSF es "uses": si no
+  está instalado, el programa sale en gris. No se toca ni SDSF ni la DCE blockterm: el terminal va en pantalla
+  completa y la caja de la pantalla (con un `transform`) hace suyo ese `position: fixed`.
+- **D26** (2026-11-29, el usuario) — Solo SDSF por ahora. Un **5250 Terminal** con WRKACTJOB, al estilo de la ventana
+  de Mocha TN5250 (sin su nombre), va al backlog (B4).
 
 ## 8. Entregas
 

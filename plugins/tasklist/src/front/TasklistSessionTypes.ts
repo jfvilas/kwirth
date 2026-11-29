@@ -40,7 +40,31 @@ export enum EProcessColumn {
 // ─── the desktop's windows ────────────────────────────────────────────────────────────────────────
 
 export const TASK_MANAGER_WINDOW = 'taskmanager'
+
+// The taskbar's menu: how the shown windows are laid out.
+export enum EArrange {
+    CASCADE = 'cascade',
+    TILE_HORIZONTAL = 'tilehorizontal',
+    TILE_VERTICAL = 'tilevertical'
+}
 export const CONTROL_PANEL_WINDOW = 'controlpanel'
+export const TERMINAL_WINDOW = 'terminal'
+
+/*
+    What Session → Connect of the 3270 Terminal asks (D25): the model and the display, with the very values SDSF reads
+    from its instanceConfig (ESdsfModel, EDisplay). A plugin cannot import another's types, so they are copied here.
+*/
+export interface ITerminalConnect {
+    model: 'model2' | 'model3' | 'model5'       // 3278-2 24x80, 3278-3 32x80, 3278-5 27x132
+    display: 'color' | 'green'                  // a 3279 in colour or a 3278 in green phosphor
+}
+
+// The 3270 Terminal on the desktop: where it is, whether it is open, and the SDSF session it holds.
+export interface ITerminalWindow {
+    frame: IWindowFrame
+    open: boolean
+    connect?: ITerminalConnect                  // what it was last connected with; undefined: never connected
+}
 
 // Where a window sits on the tab's desktop. Unset x/y/width/height: its first size, centred.
 export interface IWindowFrame {

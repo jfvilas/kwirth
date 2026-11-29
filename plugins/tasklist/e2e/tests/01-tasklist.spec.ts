@@ -589,7 +589,7 @@ test('the Start menu: the user, the programs and All Programs, the places; My Cl
     await expect(sm.getByRole('button', { name: 'Turn Off Computer' })).not.toHaveAttribute('aria-disabled', 'true')
     // All Programs opens its list of programs
     await sm.getByRole('menuitem', { name: 'All Programs' }).hover()
-    await expect(sm.getByTestId('tl-sm-programs').getByRole('menuitem')).toHaveText(['Task Manager', 'Notepad'])
+    await expect(sm.getByTestId('tl-sm-programs').getByRole('menuitem')).toHaveText(['Task Manager', 'Notepad', '3270 Terminal'])
     await shot('start-menu', true, true)
     // My Cluster: the Task Manager on Performance
     await sm.getByRole('menuitem', { name: 'My Cluster' }).click()
@@ -607,6 +607,80 @@ test('the Start menu: the user, the programs and All Programs, the places; My Cl
     await dialog(page, 'tl-turn-off').getByRole('button', { name: 'Cancel' }).click()
     await expect(win(page)).toBeVisible()
     await tab(page, 'Processes')
+})
+
+test('the taskbar: Quick Launch opens the programs and Show Desktop; its menu cascades and tiles; the clock gives the date', async () => {
+    const bar = page.getByTestId('tl-taskbar')
+    await expect(bar.getByTestId('tl-clock')).toHaveAttribute('title', /\d{4}/)
+    // Quick Launch: Notepad opens one; Show Desktop hides every window, and a second click brings them back
+    await bar.getByTestId('tl-ql-notepad').click()
+    const n = root(page).getByTestId('tl-notepad')
+    await expect(n).toBeVisible()
+    await bar.getByTestId('tl-ql-desktop').click()
+    await expect(win(page)).toBeHidden()
+    await expect(n).toBeHidden()
+    await bar.getByTestId('tl-ql-desktop').click()
+    await expect(win(page)).toBeVisible()
+    await expect(n).toBeVisible()
+    // the bar's menu, over the bar: Tile Windows Vertically puts the two side by side
+    const tasks = bar.locator('.tl-tasks')
+    const t = (await tasks.boundingBox())!
+    await page.mouse.click(t.x + t.width - 20, t.y + t.height / 2, { button: 'right' })
+    const menu = root(page).getByTestId('tl-context-menu')
+    await expect(menu.getByRole('menuitem', { name: 'Lock the Taskbar' })).toBeVisible()
+    expect((await menu.boundingBox())!.y + (await menu.boundingBox())!.height).toBeLessThanOrEqual(t.y + t.height)
+    await shot('taskbar-menu', true, true)
+    await menu.getByRole('menuitem', { name: 'Tile Windows Vertically' }).click()
+    const a = (await win(page).boundingBox())!
+    const b = (await n.boundingBox())!
+    expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(2)
+    expect(a.y).toBeCloseTo(b.y, 0)
+    // Cascade puts them one over the other again, offset
+    await page.mouse.click(t.x + t.width - 20, t.y + t.height / 2, { button: 'right' })
+    await root(page).getByTestId('tl-context-menu').getByRole('menuitem', { name: 'Cascade Windows' }).click()
+    const c1 = (await win(page).boundingBox())!
+    const c2 = (await n.boundingBox())!
+    expect(Math.abs((c2.x - c1.x) - (c2.y - c1.y))).toBeLessThanOrEqual(2)
+    await n.getByRole('button', { name: 'Close' }).click()
+    await expect(n).toHaveCount(0)
+})
+
+test('3270 Terminal from Start: SDSF runs inside it, filling its screen; Disconnect stops it, Close too', async () => {
+    const bar = page.getByTestId('tl-taskbar')
+    await bar.getByTestId('tl-start').dispatchEvent('mousedown')
+    await root(page).getByTestId('tl-start-menu').getByTestId('tl-sm-terminal').click()
+    const term = root(page).getByTestId('tl-terminal')
+    await expect(term.locator('.tl-title-text')).toHaveText('3270 Terminal - Session A - Not connected')
+    await expect(term.getByTestId('tl-term-screen')).toContainText('Not connected')
+    await expect(bar.getByTestId('tl-task-terminal')).toHaveAttribute('aria-pressed', 'true')
+    // Session → Connect asks the model and the display, as SDSF's own setup
+    await term.getByRole('menuitem', { name: 'Session', exact: true }).dispatchEvent('mousedown')
+    await term.getByRole('menu').getByRole('menuitem', { name: 'Connect...' }).click()
+    const connect = term.getByTestId('tl-term-connect')
+    await connect.getByLabel('3278 Model 2 (24x80)').check()
+    await connect.getByRole('button', { name: 'Connect' }).click()
+    // SDSF's own terminal, inside the window: its primary option menu, 24 rows
+    const sdsf = term.getByTestId('sdsf-terminal')
+    await expect(sdsf).toBeVisible({ timeout: 20000 })
+    await expect.poll(async () => (await sdsf.locator('[data-grid] > div').allTextContents()).join('\n'), { timeout: 20000 }).toMatch(/SDSF PRIMARY OPTION MENU/)
+    expect(await sdsf.locator('[data-grid] > div').count()).toBe(24)
+    await expect(term.locator('.tl-title-text')).toHaveText('3270 Terminal - Session A - SDSF')
+    await expect(term.getByTestId('tl-term-status')).toContainText('Connected to')
+    // its full screen stays in the window's screen box, not over the page
+    const screen = (await term.getByTestId('tl-term-screen').boundingBox())!
+    const glass = (await sdsf.boundingBox())!
+    expect(glass.x).toBeGreaterThanOrEqual(screen.x - 1)
+    expect(glass.y).toBeGreaterThanOrEqual(screen.y - 1)
+    expect(glass.x + glass.width).toBeLessThanOrEqual(screen.x + screen.width + 1)
+    expect(glass.y + glass.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
+    await shot('terminal', true, true)
+    // Disconnect: SDSF stops, the screen says so
+    await term.getByRole('button', { name: 'Disconnect' }).click()
+    await expect(sdsf).toHaveCount(0)
+    await expect(term.locator('.tl-title-text')).toHaveText('3270 Terminal - Session A - Not connected')
+    await term.getByRole('button', { name: 'Close' }).click()
+    await expect(term).toHaveCount(0)
+    await expect(bar.getByTestId('tl-task-terminal')).toHaveCount(0)
 })
 
 test('Control Panel from Start: an Explorer window of its own, every applet there and disabled', async () => {

@@ -178,6 +178,16 @@ export const ControlPanelIcon = ({ title }: { title?: boolean }): JSX.Element =>
     </svg>
 )
 
+// The 3270 Terminal's: a green-screen terminal.
+export const TerminalIcon = (): JSX.Element => (
+    <svg viewBox='0 0 16 16' className='tl-title-icon'>
+        <rect x='1' y='1.5' width='14' height='10.5' rx='1' fill='#c8ccd4' stroke='#4d5666' />
+        <rect x='2.5' y='3' width='11' height='7.5' fill='#06160a' />
+        <path d='M3.8 5h4M3.8 7h6M3.8 9h2.5' stroke='#2fe04a' strokeWidth='.9' />
+        <rect x='3' y='12' width='10' height='2.6' rx='.6' fill='#9aa2b0' stroke='#4d5666' strokeWidth='.5' />
+    </svg>
+)
+
 // All Programs: the green arrow.
 export const GreenArrow = (): JSX.Element => (
     <svg viewBox='0 0 16 16' className='tl-sm-arrow'>

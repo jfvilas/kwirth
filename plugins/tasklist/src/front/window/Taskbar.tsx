@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { TasklistSession } from '../TasklistSession'
-import { CONTROL_PANEL_WINDOW, ETasklistTab, TASK_MANAGER_WINDOW } from '../TasklistSessionTypes'
-import { ControlPanelIcon, KubernetesLogo, NotepadIcon, TrayCpuIcon, WindowIcon } from '../luna/LunaIcons'
+import { CONTROL_PANEL_WINDOW, ETasklistTab, TASK_MANAGER_WINDOW, TERMINAL_WINDOW } from '../TasklistSessionTypes'
+import { ControlPanelIcon, KubernetesLogo, NotepadIcon, TerminalIcon, TrayCpuIcon, WindowIcon } from '../luna/LunaIcons'
 import { percent } from '../Format'
 import { StartMenu } from './StartMenu'
 
@@ -13,15 +13,16 @@ export interface ITaskbarProps {
     onAbout: () => void            // Start → About KubernetesXP: the product's (the Task Manager's own is in its Help menu)
     onRun: () => void              // Start → Run...: Create New Task
     onTurnOff?: () => void         // Start → Turn Off Computer: stops the channel (absent when the core lends no stopChannel)
+    canTerminal: boolean           // the 3270 Terminal needs SDSF installed
 }
 
 /*
     XP's taskbar along the bottom of the tab's desktop: the green Start button with its menu, one button per window
-    (the Task Manager's, the Control Panel's and every Notepad's, pressed for the one in front), and the notification
-    area with the Task Manager's CPU meter and the clock. A window's button minimises it when it is in front, and
-    brings it to the front otherwise — as on XP.
+    (the Task Manager's, the 3270 Terminal's, the Control Panel's and every Notepad's, pressed for the one in front),
+    and the notification area with the Task Manager's CPU meter and the clock. A window's button minimises it when it
+    is in front, and brings it to the front otherwise — as on XP.
 */
-export const Taskbar: React.FC<ITaskbarProps> = ({ session, userName, onAbout, onRun, onTurnOff }) => {
+export const Taskbar: React.FC<ITaskbarProps> = ({ session, userName, onAbout, onRun, onTurnOff, canTerminal }) => {
     const [startOpen, setStartOpen] = useState(false)
     const [, setMinute] = useState(0)
 
@@ -43,6 +44,7 @@ export const Taskbar: React.FC<ITaskbarProps> = ({ session, userName, onAbout, o
     }
     const windows = [
         ...(session.taskManagerOpen ? [{ id: TASK_MANAGER_WINDOW, title: 'Task Manager', icon: <WindowIcon /> }] : []),
+        ...(session.terminal.open ? [{ id: TERMINAL_WINDOW, title: '3270 Terminal', icon: <TerminalIcon /> }] : []),
         ...(session.controlPanelOpen ? [{ id: CONTROL_PANEL_WINDOW, title: 'Control Panel', icon: <ControlPanelIcon title /> }] : []),
         ...session.notepads.map(n => ({ id: n.id, title: `${n.title} - Notepad`, icon: <NotepadIcon /> }))
     ]
@@ -60,6 +62,7 @@ export const Taskbar: React.FC<ITaskbarProps> = ({ session, userName, onAbout, o
             {startOpen && <StartMenu userName={userName} canRun={session.canEnd} canTurnOff={!!onTurnOff}
                 onTaskManager={session.openTaskManager}
                 onNotepad={() => session.openNotepad('Untitled', '', false, false)}
+                onTerminal={canTerminal ? session.openTerminal : undefined}
                 onMyCluster={taskManagerOn(ETasklistTab.PERFORMANCE)}
                 onMyNamespaces={taskManagerOn(ETasklistTab.USERS)}
                 onControlPanel={session.openControlPanel}
