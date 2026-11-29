@@ -1,6 +1,6 @@
 # PLAN — Pac-Man Plugin
 
-**Estado:** ✅ CERRADO (0.1.1, 2026-10-07). Queda el backlog de abajo.
+**Estado:** ✅ CERRADO (0.1.1, 2026-10-07). Queda el backlog de abajo. Última publicada 0.1.6 (2026-11-29: el juego se queda dentro de una ventana de KubernetesXP y la sigue).
 **Tipo:** plugin OSS (scope `@jfvilas`, repo github.com/jfvilas/kwirth, licencia GPL-3.0-only). La 0.1.0
 se publicó como `@kwirthmagnify/kwirth-plugin-pacman` desde el repo del core, sin plan escrito.
 

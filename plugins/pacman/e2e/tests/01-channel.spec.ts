@@ -48,7 +48,7 @@ test('the front compiles (no CRA overlay)', async () => {
 
 test('stopped, it explains that it must be started, with no game and no HUD', async () => {
     await expect(page.getByText('Pac-Man not started')).toBeVisible({ timeout: 20000 })
-    await expect(page.getByText(/Start the channel .* to play/i)).toBeVisible()
+    await expect(page.getByText(/Start the channel.* to play/i)).toBeVisible()
     await expect(page.locator('iframe[title="Pac-Man"]')).toHaveCount(0)
     await expect(chip(/^Score \d+$/)).toHaveCount(0)
 })
