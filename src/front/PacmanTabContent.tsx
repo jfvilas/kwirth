@@ -165,8 +165,8 @@ export const PacmanTabContent: React.FC<IContentProps> = (props: IContentProps) 
             }}
         >
             {hud.started &&
-            <Stack direction='row' spacing={1} alignItems='center'
-                sx={{ px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+            <Stack direction='row' spacing={1}
+                sx={{ alignItems: 'center', px: 1, height: 44, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
                 <Chip size='small' label={`Score ${hud.score}`} />
                 {/* the game reports -1 in practice mode, where lives are infinite */}
                 <Chip size='small' label={`Lives ${hud.lives < 0 ? '∞' : hud.lives}`} variant='outlined' />
@@ -220,7 +220,7 @@ export const PacmanTabContent: React.FC<IContentProps> = (props: IContentProps) 
                                 <Typography variant='caption' color='text.secondary'>
                                     {hud.score} points — you made the table
                                 </Typography>
-                                <Stack direction='row' spacing={1} sx={{ mt: 1 }} alignItems='center'>
+                                <Stack direction='row' spacing={1} sx={{ mt: 1, alignItems: 'center' }}>
                                     <Typography variant='caption' sx={{ flex: 1 }}>
                                         Saving as <b>{playerName}</b>
                                     </Typography>
@@ -239,8 +239,8 @@ export const PacmanTabContent: React.FC<IContentProps> = (props: IContentProps) 
             }
 
             {hud.started &&
-                <Stack direction='row' spacing={2} justifyContent='center' alignItems='center'
-                    sx={{ px: 1, height: 28, flexShrink: 0, borderTop: 1, borderColor: 'divider' }}>
+                <Stack direction='row' spacing={2}
+                    sx={{ justifyContent: 'center', alignItems: 'center', px: 1, height: 28, flexShrink: 0, borderTop: 1, borderColor: 'divider' }}>
                     <Typography variant='caption' color='text.secondary'>
                         <b>←</b> <b>→</b> <b>↑</b> <b>↓</b> Move &nbsp; <b>Space</b> Insert Coin &nbsp; <b>1</b> 1P Start &nbsp; <b>2</b> 2P Start
                     </Typography>
