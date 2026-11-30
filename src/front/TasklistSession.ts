@@ -462,6 +462,23 @@ export class TasklistSession {
         return id
     }
 
+    /*
+        A popup a page opened (window.open: Outlook opens a mail so): a window of its own, in front, cascaded, showing that
+        Chromium window. Each popup once: one already on the desktop is left as it is.
+    */
+    openPopup = (target: string): string | undefined => {
+        if (!target || this.browsers.some(b => b.target === target)) return undefined
+        const id = `browser-${++this.browserSequence}`
+        const step = (this.browsers.length % 8) * 24
+        this.browsers = [...this.browsers, { id, url: '', title: '', target, frame: { x: 60 + step, y: 40 + step, maximized: false, minimized: false } }]
+        this.zOrder = [...this.zOrder, id]
+        this.changed()
+        return id
+    }
+
+    // A window whose Chromium window went (its page closed it): off the desktop, as its close button would take it.
+    browserGone = (id: string): void => this.closeBrowser(id)
+
     // An address typed or chosen, for the window's page; a refusal comes back for its status bar.
     navigate = (id: string, url: string): Promise<string | undefined> => {
         const browser = this.browsers.find(b => b.id === id)

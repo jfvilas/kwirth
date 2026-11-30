@@ -11,6 +11,7 @@ import { applicationKey, statusOf } from '../src/front/window/ApplicationsTab'
 import { listState } from '../src/front/window/ListState'
 import { hostOf, normalizeUrl, pwasOf } from '../src/front/Urls'
 import { iconsOf, preferencesOf } from '../src/front/Preferences'
+import { browserTitle } from '../src/front/window/BrowserTitle'
 import { MIN_HEIGHT, MIN_WIDTH, NORMAL_HEIGHT, NORMAL_WIDTH, placementOf, resizedPlacement } from '../src/front/window/Placement'
 
 // ─── the window on the tab's desktop ──────────────────────────────────────────────────────────────
@@ -399,6 +400,30 @@ test('the desktop icons: where the user left them, kept with the PWAs for the pr
     s.setIconPosition('other', { x: 5, y: 6 })
     assert.equal(changes, 3)
     assert.deepEqual(s.preferences(), { pwas: [{ id: 'a', name: 'A', url: 'https://a.org/' }], icons: { recyclebin: { x: 30, y: 40 }, other: { x: 5, y: 6 } } })
+    s.dispose()
+})
+
+test('popups: each a window of its own, once, in front, without bars (titled by its page); gone, it leaves the desktop', () => {
+    const source = new FakeSource()
+    const s = new TasklistSession('c', source)
+    const mail = s.openBrowser('', { id: 'o', name: 'Outlook', url: 'https://outlook.org/' })
+    const p = s.openPopup('POP')!
+    assert.ok(p)
+    assert.equal(s.activeWindow(), p)
+    const popup = s.browsers.find(b => b.id === p)!
+    assert.deepEqual([popup.target, popup.url, popup.pwa], ['POP', '', undefined])
+    assert.equal(s.frameOf(p)?.x, 84)
+    // the same popup again (the next poll says it again before its window is up): nothing more
+    assert.equal(s.openPopup('POP'), undefined)
+    assert.equal(s.openPopup(''), undefined)
+    assert.equal(s.browsers.length, 2)
+    s.setPage(p, 'https://outlook.org/m/1', 'A mail')
+    assert.equal(browserTitle(s.browsers.find(b => b.id === p)!), 'A mail')
+    assert.equal(browserTitle(s.browsers.find(b => b.id === mail)!), 'Outlook')
+    // its page closed it: off the desktop, and its Chromium window let go
+    s.browserGone(p)
+    assert.deepEqual(s.browsers.map(b => b.id), [mail])
+    assert.deepEqual(source.requests.at(-1), { command: ETasklistCommand.BROWSER_CLOSE, window: p })
     s.dispose()
 })
 

@@ -95,6 +95,7 @@ export interface IBrowserWindow {
     title: string                               // its title, as Chromium last said
     frame: IWindowFrame                         // where it is on the desktop, as every window
     pwa?: IPwaApp                               // set: showing a PWA, without the browser's bars
+    target?: string                             // set: a popup a page opened (its Chromium window), shown without bars
 }
 
 /*

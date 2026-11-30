@@ -4,7 +4,7 @@
     "displayName": "KubernetesXP",
     "extensionType": "plugin",
     "publisher": "@jfvilas",
-    "version": "0.2.2",
+    "version": "0.2.12",
     "tags": [
         "operations",
         "kubernetes",

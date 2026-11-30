@@ -45,6 +45,7 @@ export enum ETasklistCommand {
     BROWSER_STATE = 'browserstate',        // the page shown: its address and title
     BROWSER_RESIZE = 'browserresize',      // the window's page made the XP window's size
     BROWSER_CLOSE = 'browserclose',        // the window closed by the user; the last one, the pod deleted
+    BROWSER_FOCUS = 'browserfocus',        // the window in front: its Chromium window takes the keyboard
     BROWSER_DATA = 'browserdata',          // back → front, unasked: bytes of a VNC stream
     BROWSER_CLOSED = 'browserclosed'       // back → front, unasked: a VNC stream ended
 }
@@ -169,6 +170,7 @@ export interface ITasklistRequest {
     vnc?: string                   // BROWSER_INPUT: the bytes, in base64
     url?: string                   // BROWSER_OPEN (its first page, when it is new), BROWSER_NAVIGATE: http or https only
     browserKey?: EBrowserKey       // BROWSER_KEY
+    target?: string                // BROWSER_OPEN: a Chromium window a page opened (a popup), to be this XP window's
     width?: number                 // BROWSER_OPEN, BROWSER_RESIZE: the window's page, in pixels
     height?: number
 }
@@ -201,4 +203,6 @@ export interface ITasklistMessageResponse extends IInstanceMessage {
     vnc?: string                   // BROWSER_DATA: the bytes, in base64
     url?: string                   // BROWSER_STATE: the page's address
     title?: string                 // BROWSER_STATE: the page's title
+    gone?: boolean                 // BROWSER_STATE: the window's Chromium window is no longer there (its page closed it)
+    popups?: string[]              // BROWSER_STATE: the windows its page opened that no XP window has yet
 }

@@ -3,7 +3,7 @@ import { TasklistSession } from '../TasklistSession'
 import { CONTROL_PANEL_WINDOW, ETasklistTab, RECYCLE_BIN_WINDOW, TASK_MANAGER_WINDOW, TERMINAL_WINDOW, TN5250_WINDOW } from '../TasklistSessionTypes'
 import { BrowserIcon, ControlPanelIcon, KubernetesLogo, KwirthTrayIcon, PwaIcon, NotepadIcon, RecycleBinIcon, TerminalIcon, TrayChevron, TrayCpuIcon, WindowIcon } from '../luna/LunaIcons'
 import { percent } from '../Format'
-import { browserTitle } from './BrowserWindow'
+import { browserTitle } from './BrowserTitle'
 import { programIcon } from './HostedPrograms'
 import { StartMenu } from './StartMenu'
 
