@@ -124,14 +124,19 @@ saved in your Kwirth preferences —, they appear in All Programs → **Web Apps
 own, showing only its page. Several can be open at once (nine browser windows at most), with the Web Browser
 (File → New Window opens another); they are windows of the same Chromium, so a login made in one is there for the
 others. Each window's page is the window's size: resize or maximise it and the page is laid out again for it.
+A window a page opens (opening a mail in Outlook, a login popup...) opens as another window of the desktop, showing
+only its page; it goes away when the page closes it. If the connection to a window's screen drops, the window
+reconnects by itself.
 
 How it works:
 
 - The first time, KubernetesXP creates the namespace `kubernetesxp-browsers`, a NetworkPolicy and a pod for you from
-  the image `jfvilasoutlook/kubernetesxp-browser` on Docker Hub (Debian, Chromium, Xvfb, x11vnc). The pod has no service account token, no
-  privileges and limits of 2 CPUs and 2.5 GiB; the NetworkPolicy lets nothing in and lets it out only to the internet
+  the image `jfvilasoutlook/kubernetesxp-browser` on Docker Hub (Debian, Chromium, Xvfb, Openbox, x11vnc). The pod
+  has no service account token, no privileges, requests of 250m CPU and 512 MiB and limits of 4 CPUs and 6 GiB
+  (enough for a browser with Teams and Outlook open); the NetworkPolicy lets nothing in and lets it out only to the internet
   (not to the cluster, nor to private networks).
-- Each window is a Chromium window of its own, and its screen shows only that window's page.
+- Each window is a Chromium window of its own, and its screen shows only that window's page. The pointer is your
+  own browser's; the keyboard goes to the window you click.
 - Nothing reaches the pod through the network: the screens and the navigation go through Kwirth and the Kubernetes
   API (exec). Your web browser never talks to the pod.
 - **Closing the last browser window deletes the pod.** One left behind (the Kwirth tab closed, the session gone) is
@@ -235,7 +240,7 @@ npm run build      # typecheck + dist/
 npm test           # unit tests; COVERAGE=1 npm test for c8 coverage
 ```
 
-The browser's image is built from `browser/` (`docker build -t jfvilasoutlook/kubernetesxp-browser:0.2.0 browser`) and
+The browser's image is built from `browser/` (`docker build -t jfvilasoutlook/kubernetesxp-browser:0.2.2 browser`) and
 published on Docker Hub; to try a new one on a local k3d cluster before publishing it,
 `k3d image import jfvilasoutlook/kubernetesxp-browser:<version> -c <cluster>`.
 

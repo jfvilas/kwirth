@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    The window manager of KubernetesXP's browser pod: only so that a click gives a Chromium window the keyboard (with
+    no window manager the keyboard stays with the window opened last). Nothing of it shows: no decorations, no
+    desktops, no menus; windows are placed where KubernetesXP's back puts them (DevTools), never by Openbox.
+-->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus>
+    <focusNew>yes</focusNew>
+    <followMouse>no</followMouse>
+    <focusLast>no</focusLast>
+    <raiseOnFocus>no</raiseOnFocus>
+  </focus>
+  <placement>
+    <policy>Smart</policy>
+  </placement>
+  <desktops>
+    <number>1</number>
+  </desktops>
+  <margins><top>0</top><bottom>0</bottom><left>0</left><right>0</right></margins>
+  <keyboard>
+    <chainQuitKey></chainQuitKey>
+  </keyboard>
+  <mouse>
+    <context name="Client">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+      </mousebind>
+      <mousebind button="Middle" action="Press">
+        <action name="Focus"/>
+      </mousebind>
+      <mousebind button="Right" action="Press">
+        <action name="Focus"/>
+      </mousebind>
+    </context>
+  </mouse>
+  <applications>
+    <application class="*">
+      <decor>no</decor>
+      <focus>yes</focus>
+      <!--
+          Every new window shows first in the parking strip below the slots (the image's PARKING_TOP): a popup a page
+          opens is not drawn over another window's slot while KubernetesXP's back gives it one of its own.
+      -->
+      <position force="yes">
+        <x>0</x>
+        <y>4480</y>
+      </position>
+    </application>
+  </applications>
+</openbox_config>

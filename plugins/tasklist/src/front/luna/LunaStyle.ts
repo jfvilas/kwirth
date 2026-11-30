@@ -186,6 +186,8 @@ const CSS = `
 .tl-browser-address.tl-invalid { border-color: #d03a1a; }
 .tl-browser-page { flex: 1; min-height: 0; position: relative; background: #fff; }
 .tl-browser-screen { position: absolute; inset: 0; background: #fff; }
+/* the remote browser sends no cursor (see RemoteBrowser.connect): the viewer's own pointer, which noVNC hides */
+.tl-browser-screen canvas { cursor: default !important; }
 .tl-browser-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #716f64; }
 .tl-browser-shield { position: absolute; inset: 0; background: transparent; }
 .tl-browser-newtab { color: #0046d5; text-decoration: underline; cursor: pointer; }

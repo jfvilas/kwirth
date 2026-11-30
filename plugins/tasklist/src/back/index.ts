@@ -370,6 +370,7 @@ export class TasklistChannel implements IChannel {
                 case ETasklistCommand.BROWSER_STATE:
                 case ETasklistCommand.BROWSER_RESIZE:
                 case ETasklistCommand.BROWSER_CLOSE:
+                case ETasklistCommand.BROWSER_FOCUS:
                     if (!this.allows(key, ETasklistScope.BROWSER)) return denied(ETasklistScope.BROWSER, 'the Web Browser')
                     return await this.browser(instance, message, response, webSocket)
 
@@ -399,7 +400,7 @@ export class TasklistChannel implements IChannel {
                 const url = message.url ? browserUrl(message.url) : ''
                 if (url === undefined) return fail(ETasklistError.FAILED, 'Only http and https addresses can be opened.')
                 await this.browsers.open(owner)
-                await this.browsers.openWindow(pod, window, url, message.width as number, message.height as number)
+                await this.browsers.openWindow(pod, window, url, message.width as number, message.height as number, message.target)
                 return { ...response, ok: true }
             }
             case ETasklistCommand.BROWSER_CONNECT: {
@@ -429,11 +430,14 @@ export class TasklistChannel implements IChannel {
                 return { ...response, ok: true }
             case ETasklistCommand.BROWSER_STATE: {
                 const state = await this.browsers.state(pod, window)
-                return { ...response, ok: true, url: state.url, title: state.title }
+                return { ...response, ok: true, url: state.url, title: state.title, gone: state.gone, popups: state.popups }
             }
             case ETasklistCommand.BROWSER_RESIZE:
                 if (!sized) return fail(ETasklistError.FAILED, 'No size given')
                 await this.browsers.resize(pod, window, message.width as number, message.height as number)
+                return { ...response, ok: true }
+            case ETasklistCommand.BROWSER_FOCUS:
+                await this.browsers.focus(pod, window)
                 return { ...response, ok: true }
             case ETasklistCommand.BROWSER_CLOSE: {
                 const podGone = await this.browsers.closeWindow(pod, window)

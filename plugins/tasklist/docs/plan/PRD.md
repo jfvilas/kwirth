@@ -270,6 +270,17 @@ conservan la pestaña activa, el orden, las columnas, la selección y la histori
   ventanas. Cerrar una cierra la suya; **cerrar la última borra el pod**. Las operaciones de un pod van en serie (abrir
   tres a la vez no crea tres pods ni reparte el mismo hueco). Un back que arranca de nuevo cierra las ventanas que no
   conoce. Pendiente menor: la imagen no lleva fuentes CJK (chino/japonés salen como cuadros).
+- **D37** (2026-11-30, el usuario) — **El navegador remoto aguanta un día de trabajo** (Teams, Outlook y un navegador
+  a la vez). Openbox en la imagen (sin decoración, foco al pulsar) y `Page.bringToFront`: el teclado va a la ventana
+  pulsada. x11vnc con `-nocursor`: el cursor es el del navegador local (los mensajes de forma de cursor desincronizaban
+  noVNC y la pantalla dejaba de refrescarse). Keepalive cada 25 s por el VNC (el balanceador corta un exec ocioso a
+  los 600 s) y **reconexión automática** de la ventana si se corta. Las ventanas de un pod se apuntan en su anotación
+  `kubernetesxp/windows`, para que un back reiniciado las adopte en vez de cerrarlas; los x11vnc de una conexión
+  muerta se matan por su etiqueta. **Límites 4 CPU / 6 GiB** (peticiones 250m / 512 MiB) y un Chromium sin lo que no
+  hace falta (traducción, sync, extensiones, back-forward cache, menos procesos de render): a 2,5 GiB lo mataba el OOM.
+- **D38** (2026-11-30, el usuario) — **Los popups de una página son ventanas del escritorio** (abrir un correo en
+  Outlook): sin barras, con el título de su página; se cierran cuando la página los cierra. Antes salían arriba a la
+  izquierda de la pantalla virtual, fuera de toda ventana.
 - **D36** (2026-11-29, el usuario) — **Magnify como programa** (All Programs → Magnify), con el icono de la **'K' de
   Kwirth estilo Lichtenstein** (puntos Ben-Day), redibujado como SVG propio (el PNG del sitio pesa 368 KB). Cada
   programa alojado puede tener su icono (`IHostedProgram.icon`). Para que Magnify funcione, KubernetesXP pide al core

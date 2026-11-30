@@ -6,7 +6,8 @@ import { AccessKey, accessKeySerialize, EInstanceMessageAction, EInstanceMessage
 import { TasklistChannel } from '../src/back/index'
 import {
     BROWSER_IDLE_MS, BROWSER_IMAGE, BROWSER_MIN_WIDTH, BROWSER_NAMESPACE, BROWSER_SLOT_HEIGHT, BROWSER_SLOT_WIDTH, BROWSER_SLOTS, browserPod, browserPodName,
-    browserPolicy, browserUrl, devtoolsFrame, devtoolsFrameOf, RemoteBrowsers, slotOrigin
+    browserPolicy, browserUrl, devtoolsFrame, devtoolsFrameOf, RemoteBrowsers, slotOrigin, rememberedWindows, updateRequest, vncTag, BROWSER_KEEPALIVE_MS,
+    BROWSER_RESOURCES
 } from '../src/back/RemoteBrowser'
 import { EBrowserKey, ETasklistCommand, ETasklistError, ITasklistMessage } from '../src/common/TasklistTypes'
 
@@ -30,6 +31,7 @@ interface IFakePage {
     title: string
     windowId: number
     bounds: { left: number; top: number; width: number; height: number }
+    openerId?: string                // a popup: the page that opened it
 }
 
 interface IDevtoolsCall {
@@ -70,6 +72,7 @@ const fakeBrowserCluster = (opts: { pods?: V1Pod[]; namespace?: boolean; policy?
                 return { result: {} }
             }
             case 'Runtime.evaluate': return { result: { result: { value: JSON.stringify(bars) } } }
+            case 'Target.getTargets': return { result: { targetInfos: pages.map(p => ({ targetId: p.id, type: p.type, openerId: p.openerId })) } }
             case 'Target.closeTarget': {
                 const i = pages.findIndex(x => x.id === params.targetId)
                 if (i >= 0) pages.splice(i, 1)
@@ -115,7 +118,7 @@ const fakeBrowserCluster = (opts: { pods?: V1Pod[]; namespace?: boolean; policy?
                 const call: IExecCall = { pod, command: [command].flat(), stdout, stdin, status, closed: false }
                 execs.push(call)
                 const args = call.command.join(' ')
-                if (call.command[0] === 'curl') {
+                if (call.command[0] === 'curl' || call.command[0] === 'pkill') {
                     if (args.endsWith('/json/list')) stdout?.write(Buffer.from(JSON.stringify(pages.map(({ id, type, url, title }) => ({ id, type, url, title })))))
                     if (args.endsWith('/json/version')) stdout?.write(Buffer.from(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/browser/B1' })))
                     setImmediate(() => status?.({ status: 'Success' } as V1Status))
@@ -158,7 +161,9 @@ const fakeBrowserCluster = (opts: { pods?: V1Pod[]; namespace?: boolean; policy?
 }
 
 const browsers = (fake: ReturnType<typeof fakeBrowserCluster>, logs: string[] = []) => new RemoteBrowsers(fake.cluster as never, m => logs.push(m))
-const ready = (name: string, image = BROWSER_IMAGE): V1Pod => ({ metadata: { name }, spec: { containers: [{ name: 'browser', image }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } })
+const ready = (name: string, image = BROWSER_IMAGE, memory = BROWSER_RESOURCES.limits.memory): V1Pod => ({
+    metadata: { name }, spec: { containers: [{ name: 'browser', image, resources: { limits: { memory } } }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] }
+})
 const methods = (fake: ReturnType<typeof fakeBrowserCluster>) => fake.devtools.map(d => d.method)
 
 // ─── the pod and its policy ───────────────────────────────────────────────────────────────────────
@@ -194,7 +199,7 @@ test('browserPod: unprivileged, no token, bounded, ready when Chromium answers, 
     assert.equal(c.image, BROWSER_IMAGE)
     assert.equal(c.securityContext?.allowPrivilegeEscalation, false)
     assert.deepEqual(c.securityContext?.capabilities?.drop, ['ALL'])
-    assert.equal(c.resources?.limits?.memory, '2560Mi')
+    assert.deepEqual(c.resources, { requests: { cpu: '250m', memory: '512Mi' }, limits: { cpu: '4', memory: '6Gi' } })
     assert.deepEqual(c.readinessProbe?.exec?.command, ['curl', '-sf', 'http://127.0.0.1:9222/json/version'])
 })
 
@@ -259,6 +264,17 @@ test('open: opened together (several windows at once), the pod is made once', as
     assert.equal(fake.calls.filter(c => c.startsWith('create pod')).length, 1)
 })
 
+test('open: a pod that is ready and current is kept; one with less room than now (2.5 GiB, killed by OOM) is made again', async () => {
+    const name = browserPodName('key-1')
+    const current = fakeBrowserCluster({ namespace: true, policy: true, pods: [ready(name)] })
+    await browsers(current).open('key-1')
+    assert.deepEqual(current.calls, [])
+    const small = fakeBrowserCluster({ namespace: true, policy: true, pods: [ready(name, BROWSER_IMAGE, '2560Mi')] })
+    await browsers(small).open('key-1')
+    assert.deepEqual(small.calls, [`delete pod ${name}`, `create pod ${name}`])
+    assert.deepEqual(small.pods.get(name)?.spec?.containers[0].resources, BROWSER_RESOURCES)
+})
+
 test('open: a pod that ended (Failed), or made from another image, is deleted and made again', async () => {
     const name = browserPodName('key-1')
     const failed = fakeBrowserCluster({ namespace: true, policy: true, pods: [{ ...ready(name), status: { phase: 'Failed' } }] })
@@ -299,12 +315,91 @@ test('openWindow: a Chromium window of its own, in the first free slot, its page
 test('openWindow: the first time a back sees a pod, the windows nobody knows are closed (not Chromium\'s parked one)', async () => {
     const pages: IFakePage[] = [
         { id: 'OLD', type: 'page', url: 'https://old.org/', title: '', windowId: 7, bounds: { left: 0, top: 0, width: 800, height: 600 } },
-        { id: 'PARK', type: 'page', url: 'about:blank', title: '', windowId: 1, bounds: { left: 0, top: 4320, width: 320, height: 80 } }
+        // parked, but nudged up by the window manager to keep it on the screen (seen with Openbox: 4309)
+        { id: 'PARK', type: 'page', url: 'about:blank', title: '', windowId: 1, bounds: { left: 0, top: 4309, width: 508, height: 147 } }
     ]
     const fake = fakeBrowserCluster({ namespace: true, policy: true, pages })
     await browsers(fake).openWindow('browser-x', 'w1', '', 800, 500)
     assert.deepEqual(fake.devtools.filter(d => d.method === 'Target.closeTarget').map(d => d.params.targetId), ['OLD'])
     assert.ok(fake.pages.some(p => p.id === 'PARK'))
+})
+
+test('openWindow: a back that started again takes the windows back from the pod (WINDOWS), and closes only the unknown ones', async () => {
+    const pages: IFakePage[] = [
+        { id: 'KEPT', type: 'page', url: 'https://mail.org/', title: 'Mail', windowId: 7, bounds: { left: 2560, top: 0, width: 800, height: 600 } },
+        { id: 'STRAY', type: 'page', url: 'https://popup.org/', title: '', windowId: 8, bounds: { left: 100, top: 100, width: 400, height: 300 } },
+        { id: 'PARK', type: 'page', url: 'about:blank', title: '', windowId: 1, bounds: { left: 0, top: 4480, width: 508, height: 147 } }
+    ]
+    const annotation = JSON.stringify({ w1: { targetId: 'KEPT', windowId: 7, slot: 1 }, gone: { targetId: 'NOT-THERE', windowId: 9, slot: 2 } })
+    const fake = fakeBrowserCluster({ namespace: true, policy: true, pages, pods: [{ ...ready('browser-x'), metadata: { name: 'browser-x', annotations: { 'kubernetesxp/windows': annotation } } }] })
+    const b = browsers(fake)
+    await b.openWindow('browser-x', 'w1', 'https://ignored.org/', 800, 500)
+    // its Chromium window is the one it had, on its page; the stray one closed, the parked one kept
+    assert.equal(fake.devtools.filter(d => d.method === 'Target.createTarget').length, 0)
+    assert.deepEqual(fake.devtools.filter(d => d.method === 'Target.closeTarget').map(d => d.params.targetId), ['STRAY'])
+    assert.equal(fake.pages.find(p => p.id === 'KEPT')?.url, 'https://mail.org/')
+    // a new one takes a free slot (1 is taken; 2 was the gone one's)
+    await b.openWindow('browser-x', 'w2', '', 640, 400)
+    assert.deepEqual([fake.pages[0].bounds.left, fake.pages[0].bounds.top], [0, 0])
+    // what is written on the pod: both, and after a close, the one left
+    const written = () => JSON.parse(String((fake.patches.filter(p => JSON.stringify(p.body).includes('kubernetesxp~1windows')).at(-1)!.body as { value: string }[])[0].value))
+    assert.deepEqual(Object.keys(written()).sort(), ['w1', 'w2'])
+    await b.closeWindow('browser-x', 'w2')
+    assert.deepEqual(written(), { w1: { targetId: 'KEPT', windowId: 7, slot: 1 } })
+})
+
+test('state: the popups a window\'s page opened that no XP window has; taken as an XP window\'s (target), not offered again; gone, when its page closed it', async () => {
+    const fake = fakeBrowserCluster({ namespace: true, policy: true })
+    const b = browsers(fake)
+    await b.openWindow('browser-x', 'mail', 'https://outlook.org/', 800, 500)
+    await b.openWindow('browser-x', 'other', '', 800, 500)
+    // Outlook opens a mail in a window of its own; another window's page opens one too
+    fake.pages.unshift({ id: 'POP', type: 'page', url: 'https://outlook.org/m/1', title: 'A mail', windowId: 50, bounds: { left: 0, top: 4480, width: 400, height: 300 }, openerId: 'T1' })
+    fake.pages.unshift({ id: 'POP2', type: 'page', url: 'https://x.org/', title: '', windowId: 51, bounds: { left: 0, top: 4480, width: 400, height: 300 }, openerId: 'T2' })
+    assert.deepEqual(await b.state('browser-x', 'mail'), { url: 'https://outlook.org/', title: 'Title 1', gone: false, popups: ['POP'] })
+    // the front gives it a window: the same Chromium window, placed in a free slot (no new one created)
+    const created = methods(fake).filter(m => m === 'Target.createTarget').length
+    await b.openWindow('browser-x', 'popup-1', '', 600, 400, 'POP')
+    assert.equal(methods(fake).filter(m => m === 'Target.createTarget').length, created)
+    const pop = fake.pages.find(p => p.id === 'POP')!
+    assert.deepEqual([pop.bounds.left, pop.bounds.top, pop.bounds.width, pop.bounds.height], [2 * BROWSER_SLOT_WIDTH, 0, 600, 487])
+    assert.deepEqual((await b.state('browser-x', 'mail')).popups, [])
+    // a target another window has, or one not there, is not taken: a window is made
+    await b.openWindow('browser-x', 'popup-2', '', 600, 400, 'POP')
+    assert.equal(methods(fake).filter(m => m === 'Target.createTarget').length, created + 1)
+    // the popup closes itself: its window is gone; an unknown window is not
+    fake.pages.splice(fake.pages.indexOf(pop), 1)
+    assert.deepEqual(await b.state('browser-x', 'popup-1'), { url: '', title: '', gone: true, popups: [] })
+    assert.deepEqual(await b.state('browser-x', 'nope'), { url: '', title: '', gone: false, popups: [] })
+})
+
+test('rememberedWindows, updateRequest, vncTag', () => {
+    assert.deepEqual(rememberedWindows(undefined), {})
+    assert.deepEqual(rememberedWindows('not json'), {})
+    assert.deepEqual(rememberedWindows('[1]'), {})
+    assert.deepEqual(rememberedWindows(JSON.stringify({
+        ok: { targetId: 'T', windowId: 3, slot: 4 }, noTarget: { windowId: 3, slot: 1 }, badSlot: { targetId: 'T', windowId: 3, slot: 9 }, notAnObject: 7
+    })), { ok: { targetId: 'T', windowId: 3, slot: 4 } })
+    assert.deepEqual([...updateRequest(800, 500)], [3, 1, 0, 0, 0, 0, 3, 32, 1, 244])
+    assert.equal(vncTag('browser-1-mx2-1'), 'kxp-browser-1-mx2-1')
+    assert.equal(vncTag('a b;"$(rm)"'), 'kxp-abrm')
+})
+
+test('connect: kept alive — every BROWSER_KEEPALIVE_MS a request for changes goes to x11vnc; none once closed', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const fake = fakeBrowserCluster({ namespace: true, policy: true })
+    const b = browsers(fake)
+    await b.openWindow('browser-x', 'w1', '', 640, 400)
+    await b.connect('i1', 's1', 'browser-x', 'w1', () => undefined, () => undefined)
+    const received: Buffer[] = []
+    fake.execs.at(-1)!.stdin!.on('data', (d: Buffer) => received.push(d))
+    t.mock.timers.tick(BROWSER_KEEPALIVE_MS)
+    await new Promise(r => setImmediate(r))
+    assert.deepEqual(received.map(r => [...r]), [[...updateRequest(640, 400)]])
+    b.disconnect('s1')
+    t.mock.timers.tick(BROWSER_KEEPALIVE_MS * 3)
+    await new Promise(r => setImmediate(r))
+    assert.equal(received.length, 1)
 })
 
 test('openWindow: the size bounded by the slot and the minimum; nine windows at most; together, each its own slot', async () => {
@@ -321,8 +416,12 @@ test('openWindow: the size bounded by the slot and the minimum; nine windows at 
 
 test('openWindow: Chromium\'s bars other than thought are measured again and the window fitted once more', async () => {
     const fake = fakeBrowserCluster({ namespace: true, policy: true, bars: [4, 120] })
-    await browsers(fake).openWindow('browser-x', 'w1', '', 800, 500)
+    const b = browsers(fake)
+    await b.openWindow('browser-x', 'w1', '', 800, 500)
     assert.deepEqual([fake.pages[0].bounds.width, fake.pages[0].bounds.height], [804, 620])
+    // a 2-pixel border on each side and at the bottom: the page starts 2 in, and 118 down (not 120)
+    await b.connect('i1', 's1', 'browser-x', 'w1', () => undefined, () => undefined)
+    assert.match(fake.execs.at(-1)!.command[2], / -clip 800x500\+2\+118 /)
 })
 
 test('connect: an x11vnc clipped to the window\'s page, by socat; its bytes out in base64, the input in; disconnect closes it; its end told once', async () => {
@@ -334,7 +433,7 @@ test('connect: an x11vnc clipped to the window\'s page, by socat; its bytes out 
     let closed = 0
     await b.connect('i1', 's1', 'browser-x', 'w2', v => out.push(v), () => closed++)
     const call = fake.execs.at(-1)!
-    assert.deepEqual(call.command, ['socat', 'STDIO', `EXEC:x11vnc -inetd -clip 640x400+${BROWSER_SLOT_WIDTH}+87 -nopw -quiet -noxdamage -shared`])
+    assert.deepEqual(call.command, ['socat', 'STDIO', `EXEC:x11vnc -inetd -clip 640x400+${BROWSER_SLOT_WIDTH}+87 -nopw -quiet -shared -wait 10 -defer 10 -nocursor -desktop kxp-s1`])
     call.stdout!.write(Buffer.from('RFB 003.008\n'))
     assert.deepEqual(out, [Buffer.from('RFB 003.008\n').toString('base64')])
     const received: Buffer[] = []
@@ -349,6 +448,8 @@ test('connect: an x11vnc clipped to the window\'s page, by socat; its bytes out 
     call.status!({ status: 'Success' } as V1Status)
     assert.equal(closed, 1)
     assert.equal(b.input('s1', 'AQ==', 'i1'), false)
+    // its x11vnc ended (Kubernetes leaves running what an exec started)
+    assert.deepEqual(fake.execs.at(-1)!.command, ['pkill', '-f', '-desktop kxp-s1'])
     // another, closed from here: not told as an end
     await b.connect('i1', 's2', 'browser-x', 'w1', () => undefined, () => closed++)
     const second = fake.execs.at(-1)!
@@ -357,10 +458,12 @@ test('connect: an x11vnc clipped to the window\'s page, by socat; its bytes out 
     b.disconnect('s2', 'i1')
     assert.equal(second.closed, true)
     assert.equal(closed, 1)
+    assert.deepEqual(fake.execs.at(-1)!.command, ['pkill', '-f', '-desktop kxp-s2'])
     // an instance gone takes its streams
     await b.connect('i2', 's3', 'browser-x', 'w1', () => undefined, () => undefined)
+    const third = fake.execs.at(-1)!
     b.disconnectInstance('i2')
-    assert.equal(fake.execs.at(-1)!.closed, true)
+    assert.equal(third.closed, true)
     await assert.rejects(b.connect('i1', 's4', 'browser-x', 'nope', () => undefined, () => undefined), /not open/)
 })
 
@@ -389,8 +492,8 @@ test('navigate, key, state: on the window\'s own page — Back and Forward by it
     assert.deepEqual(fake.devtools.at(-1)!.params, { entryId: 12 })
     await b.key('browser-x', 'w1', EBrowserKey.RELOAD)
     assert.equal(fake.devtools.at(-1)!.method, 'Page.reload')
-    assert.deepEqual(await b.state('browser-x', 'w2'), { url: 'https://example.com/?q=1', title: 'Title 2' })
-    assert.deepEqual(await b.state('browser-x', 'nope'), { url: '', title: '' })
+    assert.deepEqual(await b.state('browser-x', 'w2'), { url: 'https://example.com/?q=1', title: 'Title 2', gone: false, popups: [] })
+    assert.deepEqual(await b.state('browser-x', 'nope'), { url: '', title: '', gone: false, popups: [] })
     await assert.rejects(b.navigate('browser-x', 'nope', 'https://x.org/'), /not open/)
     // what Chromium refuses is said
     const refusing = fakeBrowserCluster({ namespace: true, policy: true, refuse: 'Page.navigate' })
@@ -534,7 +637,7 @@ test('the browser\'s commands: the pod is the START key\'s; a window each; the s
     assert.equal((await run(message(ETasklistCommand.BROWSER_RESIZE, { window: 'w1' }))).ok, false)
     assert.equal((await run(message(ETasklistCommand.BROWSER_RESIZE, { window: 'w1', width: 900, height: 600 }))).ok, true)
     const state = await run(message(ETasklistCommand.BROWSER_STATE, { window: 'w1' }))
-    assert.deepEqual([state.url, state.title], ['https://example.org/', 'Title 1'])
+    assert.deepEqual([state.url, state.title, state.gone, state.popups], ['https://example.org/', 'Title 1', false, []])
     assert.equal((await run(message(ETasklistCommand.BROWSER_DISCONNECT, { stream: 's1' }))).ok, true)
     // the last window closed: the pod goes
     const closed = await run(message(ETasklistCommand.BROWSER_CLOSE, { window: 'w1' }))
@@ -546,7 +649,8 @@ test('an instance stopped closes its browser streams', async () => {
     const { channel, run, fake, ws } = await channelWith('tasklist$browser::::')
     await run(message(ETasklistCommand.BROWSER_OPEN, { window: 'w1', width: 800, height: 600 }))
     await run(message(ETasklistCommand.BROWSER_CONNECT, { window: 'w1', stream: 's1' }))
+    const vnc = fake.execs.at(-1)!
     channel.removeInstance(ws as unknown as WebSocket, 'i1')
-    assert.equal(fake.execs.at(-1)!.closed, true)
+    assert.equal(vnc.closed, true)
     channel.cleanup()
 })

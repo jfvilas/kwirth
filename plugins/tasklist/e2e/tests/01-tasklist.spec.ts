@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test'
-import { execFileSync } from 'child_process'
+import { execFileSync, spawn } from 'child_process'
 import {
     createFixture, deleteFixture, dialog, exists, headers, LOGOFF_NAMESPACE, menu, NAMESPACE, namespaceAlive, nodeNames, openTasklist, podsOf,
     historyLimitOf, root, row, USER, rows, tab, uidOf, editorReplace, waitForRow, win
@@ -39,6 +39,31 @@ const shot = async (name: string, onlyFixture = false, wholeDesktop = false): Pr
     }
     await page.waitForTimeout(300)
     await (wholeDesktop ? root(page) : win(page)).screenshot({ path: `${SHOTS}/${name}.png` })
+}
+
+/*
+    A browser pod's Chromium DevTools, through a port-forward: its pages, and a script run in one of them (with a user
+    gesture, as a click would be). For what a page does by itself and the e2e cannot click (window.open, window.close).
+*/
+const podDevtools = async (pod: string) => {
+    const port = 19400 + Math.floor(Math.random() * 400)
+    const forward = spawn('kubectl', ['port-forward', '-n', 'kubernetesxp-browsers', `pod/${pod}`, `${port}:9222`])
+    await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('port-forward did not start')), 15000)
+        forward.stdout.on('data', d => { if (String(d).includes('Forwarding')) { clearTimeout(timer); resolve() } })
+    })
+    const local = (url: string) => url.replace('127.0.0.1:9222', `127.0.0.1:${port}`)
+    return {
+        pages: async () => ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[])
+            .filter(p => p.type === 'page').map(p => ({ ...p, webSocketDebuggerUrl: local(p.webSocketDebuggerUrl) })),
+        evaluate: (wsUrl: string, expression: string) => new Promise<unknown>((resolve, reject) => {
+            const ws = new WebSocket(wsUrl)
+            ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, userGesture: true, returnByValue: true } }))
+            ws.onmessage = e => { const m = JSON.parse(String(e.data)); if (m.id === 1) { ws.close(); resolve(m.result) } }
+            ws.onerror = () => reject(new Error('DevTools refused'))
+        }),
+        close: () => { forward.kill() }
+    }
 }
 
 /*
@@ -719,12 +744,67 @@ test('Web Browser: the user\'s remote Chromium; any site loads (one that forbids
     await expect(title).toHaveText('Example Domain - Web Browser', { timeout: 30000 })
     await br.getByRole('button', { name: 'Forward' }).click()
     await expect(title).toHaveText(/^Google - Web Browser$/, { timeout: 30000 })
+    // the keyboard reaches the page: DuckDuckGo's search box has the focus when it loads; typed into, it searches
+    await address.fill('https://duckduckgo.com/')
+    await address.press('Enter')
+    await expect(title).toHaveText(/DuckDuckGo/, { timeout: 30000 })
+    await page.waitForTimeout(2000)
+    // the screen takes the keys (a click on the page would take the focus from the search box, inside Chromium)
+    await screen.locator('canvas').focus()
+    /*
+        And every change is drawn as it happens: what is typed shows without anything else repainting the screen. Typed,
+        and the caret taken away (Tab: it blinks), the screen must already be what a full repaint (the window resized and
+        put back, so its screen is connected again) draws. The screen comes lossy (Tight's JPEG): "the same" is all but a
+        few pixels; a frozen screen (the page before, letters missing) is far from it.
+    */
+    await page.keyboard.type('kwirth xp', { delay: 120 })
+    await page.keyboard.press('Tab')
+    await page.waitForTimeout(2500)
+    const drawn = (await screen.locator('canvas').screenshot()).toString('base64')
+    const grip = (await br.getByTestId('tl-resize-se').boundingBox())!
+    const [gx, gy] = [grip.x + grip.width / 2, grip.y + grip.height / 2]
+    for (const [dx, dy] of [[40, 30], [0, 0]]) {
+        const from = (await br.getByTestId('tl-resize-se').boundingBox())!
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(gx + dx, gy + dy, { steps: 4 })
+        await page.mouse.up()
+        await page.waitForTimeout(1500)
+    }
+    await expect(screen).toHaveAttribute('data-screen', 'ready')
+    await page.waitForTimeout(2500)
+    const repainted = (await screen.locator('canvas').screenshot()).toString('base64')
+    // the share of pixels that differ clearly (any channel by more than 48), drawn on two canvases in the page
+    const differing = await page.evaluate(async ([a, b]) => {
+        const load = (src: string) => new Promise<HTMLImageElement>(resolve => { const i = new Image(); i.onload = () => resolve(i); i.src = `data:image/png;base64,${src}` })
+        const [ia, ib] = await Promise.all([load(a), load(b)])
+        const pixels = (img: HTMLImageElement) => {
+            const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+            const ctx = c.getContext('2d')!; ctx.drawImage(img, 0, 0)
+            return ctx.getImageData(0, 0, img.width, img.height).data
+        }
+        if (ia.width !== ib.width || ia.height !== ib.height) return 1
+        const pa = pixels(ia), pb = pixels(ib)
+        let n = 0
+        for (let i = 0; i < pa.length; i += 4) if (Math.abs(pa[i] - pb[i]) > 48 || Math.abs(pa[i + 1] - pb[i + 1]) > 48 || Math.abs(pa[i + 2] - pb[i + 2]) > 48) n++
+        return n / (pa.length / 4)
+    }, [drawn, repainted])
+    expect(differing, 'the screen had changes it did not draw').toBeLessThan(0.01)
+    // the search itself, on a fresh page (its search box has the focus again)
+    await address.fill('https://duckduckgo.com/')
+    await address.press('Enter')
+    await expect(title).toHaveText(/^DuckDuckGo/, { timeout: 30000 })
+    await page.waitForTimeout(2000)
+    await screen.locator('canvas').focus()
+    await page.keyboard.type('kubernetes', { delay: 50 })
+    await page.keyboard.press('Enter')
+    await expect(title).toHaveText(/kubernetes/i, { timeout: 30000 })
     // what is not a web page is refused, and nothing is loaded
     await address.fill('javascript:alert(1)')
     await address.press('Enter')
     await expect(br.getByTestId('tl-browser-status')).toContainText('Only http and https')
     await page.waitForTimeout(2500)
-    await expect(title).toHaveText(/^Google - Web Browser$/)
+    await expect(title).toHaveText(/kubernetes/i)
     /*
         The remote screen is made the window's size (B6): the canvas fills the window's page, with no bars, at
         every size — smaller by its corner, bigger maximised.
@@ -746,6 +826,41 @@ test('Web Browser: the user\'s remote Chromium; any site loads (one that forbids
     await page.waitForTimeout(1500)
     await shot('browser-maximized', true, true)
     await br.getByRole('button', { name: 'Restore' }).click()
+    await expect.poll(fills, { timeout: 10000 }).toBe(true)
+    /*
+        A connection lost comes back by itself: the window's x11vnc killed in the pod (as a cut on the way would end it),
+        the window says it is reconnecting, keeps the last picture, and is ready again on its own.
+    */
+    const newestPod = (JSON.parse(execFileSync('kubectl', ['get', 'pods', '-n', 'kubernetesxp-browsers', '-o', 'json']).toString()) as
+        { items: { metadata: { name: string; creationTimestamp: string; deletionTimestamp?: string } }[] }).items
+        .filter(p => !p.metadata.deletionTimestamp).sort((a, b) => b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0].metadata.name
+    execFileSync('kubectl', ['exec', '-n', 'kubernetesxp-browsers', newestPod, '--', 'pkill', 'x11vnc'])
+    await expect(screen).toHaveAttribute('data-screen', 'reconnecting', { timeout: 10000 })
+    await expect(br.getByTestId('tl-browser-status')).toContainText('Reconnecting')
+    await expect(screen.locator('canvas')).toBeVisible()
+    await expect(screen).toHaveAttribute('data-screen', 'ready', { timeout: 30000 })
+    await expect(br.getByTestId('tl-browser-status')).toHaveText('Done')
+    await expect.poll(fills, { timeout: 10000 }).toBe(true)
+    /*
+        A popup the page opens (window.open, as Outlook opens a mail) is a window of its own on the desktop, its page's
+        title on it, its screen ready; when the page closes it, it goes. The page is made to open it through Chromium's
+        DevTools (a port-forward to the pod), as a click of the user's would.
+    */
+    const devtools = await podDevtools(newestPod)
+    try {
+        const opener = (await devtools.pages()).find(p => p.url.includes('duckduckgo'))!
+        await devtools.evaluate(opener.webSocketDebuggerUrl, `window.open('https://example.org/', '_blank', 'popup,width=420,height=320'); true`)
+        const popup = root(page).getByTestId('tl-popup')
+        await expect(popup.locator('.tl-title-text')).toHaveText('Example Domain', { timeout: 20000 })
+        await expect(popup.getByTestId('tl-browser-page')).toHaveAttribute('data-screen', 'ready', { timeout: 20000 })
+        await expect(popup.getByLabel('Address')).toHaveCount(0)
+        await expect(page.getByTestId('tl-taskbar').getByRole('button', { name: 'Example Domain' })).toBeVisible()
+        await shot('popup', true, true)
+        const opened = (await devtools.pages()).find(p => p.url.includes('example.org'))!
+        await devtools.evaluate(opened.webSocketDebuggerUrl, 'window.close(); true')
+        await expect(popup).toHaveCount(0, { timeout: 15000 })
+    }
+    finally { devtools.close() }
     // closing it deletes its pod
     const browserPods = () => (JSON.parse(execFileSync('kubectl', ['get', 'pods', '-n', 'kubernetesxp-browsers', '-o', 'json']).toString()) as
         { items: { metadata: { deletionTimestamp?: string } }[] }).items.filter(p => !p.metadata.deletionTimestamp).length
@@ -777,7 +892,8 @@ test('Add or Remove Programs: PWAs added appear in All Programs; several open at
     await d.getByLabel('Address').fill('file:///etc/passwd')
     await d.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(d.getByTestId('tl-pwa-error')).toContainText('http or https')
-    await d.getByLabel('Address').fill('example.org')
+    // DuckDuckGo: its search box has the focus when it loads, to type into
+    await d.getByLabel('Address').fill('duckduckgo.com')
     await d.getByRole('button', { name: 'Add', exact: true }).click()
     await d.getByTestId('tl-pwa-add').click()
     await d.getByLabel('Name').fill('E2E Wiki')
@@ -813,7 +929,42 @@ test('Add or Remove Programs: PWAs added appear in All Programs; several open at
     // each window shows its own page: their screens differ
     await page.waitForTimeout(2500)
     const picture = async (w: typeof app) => (await w.getByTestId('tl-browser-page').locator('canvas').screenshot()).toString('base64')
+    // a window to the front by its taskbar button, as in XP — not when it is already in front: that would minimise it
+    const toFront = async (name: string | RegExp) => {
+        const button = bar.getByRole('button', { name })
+        if (await button.getAttribute('aria-pressed') !== 'true') await button.click()
+        await expect(button).toHaveAttribute('aria-pressed', 'true')
+    }
     expect(await picture(app)).not.toEqual(await picture(wiki))
+    /*
+        The keyboard goes to the window in front, not to the Chromium window opened last: the first PWA, brought to the
+        front after two more were opened, is typed into (its search runs, and its screen changes).
+    */
+    // to the front by its taskbar button, as in XP (the windows cascade: a title may be under another window)
+    await toFront('E2E App')
+    await app.getByTestId('tl-browser-page').locator('canvas').focus()
+    await page.waitForTimeout(1000)
+    // (the Web Browser, opened last, would have taken the keys before: the first PWA's screen changing is the proof)
+    const appBefore = await picture(app)
+    await page.keyboard.type('kubernetes', { delay: 50 })
+    await page.keyboard.press('Enter')
+    await expect.poll(() => picture(app), { timeout: 30000 }).not.toEqual(appBefore)
+    // then the second PWA (Wikipedia's search box has the focus on loading), then the Web Browser: each, in front, types
+    await toFront('E2E Wiki')
+    await wiki.getByTestId('tl-browser-page').locator('canvas').focus()
+    await page.waitForTimeout(1000)
+    const wikiBefore = await picture(wiki)
+    await page.keyboard.type('kwirth', { delay: 50 })
+    await expect.poll(() => picture(wiki), { timeout: 15000 }).not.toEqual(wikiBefore)
+    await toFront(/Web Browser/)
+    await br.getByLabel('Address').fill('https://duckduckgo.com/')
+    await br.getByLabel('Address').press('Enter')
+    await expect(br.locator('.tl-title-text')).toHaveText(/DuckDuckGo/, { timeout: 30000 })
+    await page.waitForTimeout(1500)
+    await br.getByTestId('tl-browser-page').locator('canvas').focus()
+    await page.keyboard.type('openbox', { delay: 50 })
+    await page.keyboard.press('Enter')
+    await expect(br.locator('.tl-title-text')).toHaveText(/openbox/i, { timeout: 30000 })
     await shot('pwas', true, true)
     // one pod for all of them; closing one leaves it, closing the last deletes it
     const browserPods = () => (JSON.parse(execFileSync('kubectl', ['get', 'pods', '-n', 'kubernetesxp-browsers', '-o', 'json']).toString()) as
@@ -1000,8 +1151,9 @@ test('Magnify: from All Programs, with its K, in a window of its own; its overvi
     await win.getByTestId('MenuIcon').first().click()
     const drawer = win.locator('.MuiDrawer-paper')
     await expect(drawer).toContainText('Clusters')
+    // it slides in from the left: measured once it has arrived
+    await expect.poll(async () => (await drawer.boundingBox())!.x, { timeout: 5000 }).toBeGreaterThanOrEqual(screen.x - 1)
     const d = (await drawer.boundingBox())!
-    expect(d.x).toBeGreaterThanOrEqual(screen.x - 1)
     expect(d.y).toBeGreaterThanOrEqual(screen.y - 1)
     expect(d.y + d.height).toBeLessThanOrEqual(screen.y + screen.height + 1)
     for (const item of await drawer.locator('.MuiListItemButton-root').all()) await expect(item).toHaveClass(/Mui-disabled/)

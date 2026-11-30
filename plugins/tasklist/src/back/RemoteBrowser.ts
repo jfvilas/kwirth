@@ -16,14 +16,19 @@ import type { ITasklistClusterInfo } from './index'
 */
 export const BROWSER_NAMESPACE = 'kubernetesxp-browsers'
 // on Docker Hub, under the jfvilas@outlook.com account (its namespace is jfvilasoutlook)
-export const BROWSER_IMAGE = 'jfvilasoutlook/kubernetesxp-browser:0.2.0'
+export const BROWSER_IMAGE = 'jfvilasoutlook/kubernetesxp-browser:0.2.2'
 export const BROWSER_CONTAINER = 'browser'
 // the slots the windows are placed in (the image's display: 3x3 of them, and a strip below for Chromium's own window)
 export const BROWSER_SLOT_WIDTH = 2560
 export const BROWSER_SLOT_HEIGHT = 1440
 export const BROWSER_SLOT_COLUMNS = 3
 export const BROWSER_SLOTS = 9
-export const BROWSER_PARKING_TOP = 4320
+/*
+    Chromium's own first window is parked below the slots (the image's PARKING_TOP). A window placed in a slot starts at
+    its top, so one that starts below the middle of the last row of slots is the parked one — wherever the window manager
+    has nudged it to keep it on the screen.
+*/
+export const BROWSER_PARKED_BELOW = (BROWSER_SLOTS / BROWSER_SLOT_COLUMNS - 0.5) * BROWSER_SLOT_HEIGHT
 // a window's page: what it may be asked to be (it has to fit its slot, with Chromium's bars above it)
 export const BROWSER_MIN_WIDTH = 320
 export const BROWSER_MIN_HEIGHT = 200
@@ -33,9 +38,12 @@ export const BROWSER_TOUCH_MS = 5 * 60 * 1000              // how often a pod be
 export const BROWSER_READY_WAIT_MS = 120000                // a new pod: the image may have to be pulled
 export const BROWSER_POLL_MS = 1000
 export const BROWSER_EXEC_TIMEOUT_MS = 15000
+export const BROWSER_KEEPALIVE_MS = 25000                   // a screen with no traffic is asked for changes this often
 const APP_LABEL = 'app.kubernetes.io/name'
 const APP = 'kubernetesxp-browser'
 const LAST_USED = 'kubernetesxp/last-used'
+// the pod's windows: which Chromium window (and slot) is each XP window's, for a back that starts again
+const WINDOWS = 'kubernetesxp/windows'
 const POLICY = 'kubernetesxp-browser'
 const DEVTOOLS = 'http://127.0.0.1:9222'
 
@@ -57,6 +65,12 @@ export const slotOrigin = (slot: number): { x: number; y: number } => ({
     y: Math.floor(slot / BROWSER_SLOT_COLUMNS) * BROWSER_SLOT_HEIGHT
 })
 
+/*
+    What a browser pod may take. Heavy web applications (Teams, Outlook) in a few windows went past 2.5 GiB and the
+    pod was killed (OOM), every window with it: room for them, as a ceiling — it takes only what it uses.
+*/
+export const BROWSER_RESOURCES = { requests: { cpu: '250m', memory: '512Mi' }, limits: { cpu: '4', memory: '6Gi' } }
+
 export const browserPod = (name: string, image: string, now: Date): V1Pod => ({
     apiVersion: 'v1',
     kind: 'Pod',
@@ -70,12 +84,10 @@ export const browserPod = (name: string, image: string, now: Date): V1Pod => ({
             image,
             imagePullPolicy: 'IfNotPresent',
             securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
-            resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2', memory: '2560Mi' } },
+            resources: BROWSER_RESOURCES,
             // ready once Chromium answers on its DevTools endpoint
-            readinessProbe: { exec: { command: ['curl', '-sf', `${DEVTOOLS}/json/version`] }, initialDelaySeconds: 2, periodSeconds: 2 },
-            volumeMounts: [{ name: 'shm', mountPath: '/dev/shm' }]
-        }],
-        volumes: [{ name: 'shm', emptyDir: { medium: 'Memory', sizeLimit: '256Mi' } }]
+            readinessProbe: { exec: { command: ['curl', '-sf', `${DEVTOOLS}/json/version`] }, initialDelaySeconds: 2, periodSeconds: 2 }
+        }]
     }
 })
 
@@ -133,6 +145,30 @@ export const devtoolsFrameOf = (data: Buffer): { size: number; text?: string } |
     return { size: offset + length, text }
 }
 
+// A VNC FramebufferUpdateRequest, incremental, for the whole screen (RFC 6143 §7.5.3)
+export const updateRequest = (width: number, height: number): Buffer => {
+    const message = Buffer.alloc(10)
+    message[0] = 3
+    message[1] = 1
+    message.writeUInt16BE(width, 6)
+    message.writeUInt16BE(height, 8)
+    return message
+}
+
+// The windows written on a pod, as read back: only well-formed entries (a window id, a target, a window, a slot)
+export const rememberedWindows = (value: string | undefined): Record<string, Pick<IBrowserSlot, 'targetId' | 'windowId' | 'slot'>> => {
+    let parsed: unknown
+    try { parsed = JSON.parse(value ?? '{}') }
+    catch { return {} }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed as Record<string, Partial<IBrowserSlot>>).filter(([, s]) =>
+        s && typeof s.targetId === 'string' && typeof s.windowId === 'number' && Number.isInteger(s.slot) && (s.slot as number) >= 0 && (s.slot as number) < BROWSER_SLOTS)
+        .map(([w, s]) => [w, { targetId: s.targetId as string, windowId: s.windowId as number, slot: s.slot as number }]))
+}
+
+// A stream's x11vnc's name (-desktop): what pkill finds it by. Letters, digits and dashes only.
+export const vncTag = (streamId: string): string => `kxp-${streamId.replace(/[^A-Za-z0-9-]/g, '').slice(0, 60)}`
+
 const isNotFound = (err: unknown): boolean => (err as { code?: number })?.code === 404
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -151,6 +187,7 @@ interface IBrowserSlot {
     windowId: number
     slot: number
     page: { x: number; y: number; width: number; height: number }
+    chrome?: { x: number; y: number }          // Chromium's bars and borders, as last measured (outer less inner)
 }
 
 export class RemoteBrowsers {
@@ -196,7 +233,9 @@ export class RemoteBrowsers {
         await this.ensurePolicy()
         const name = browserPodName(ownerId)
         let pod = await this.readPod(name)
-        const stale = pod?.spec?.containers?.[0]?.image !== this.image
+        // one made from another image, or with other room (a KubernetesXP before this one), is made again
+        const container = pod?.spec?.containers?.[0]
+        const stale = container?.image !== this.image || container?.resources?.limits?.memory !== BROWSER_RESOURCES.limits.memory
         if (pod && (stale || pod.metadata?.deletionTimestamp || pod.status?.phase === 'Failed' || pod.status?.phase === 'Succeeded')) {
             await this.cluster.coreApi.deleteNamespacedPod({ name, namespace: BROWSER_NAMESPACE }).catch(() => { /* already going */ })
             await this.waitFor(name, p => !p, BROWSER_READY_WAIT_MS)
@@ -218,13 +257,18 @@ export class RemoteBrowsers {
         An XP window's Chromium window, its page the size asked: the one it has, while its tab lives (a tab of Kwirth
         left and come back to), or a new one on the address, in a free slot. Nine at most.
     */
-    openWindow = (pod: string, window: string, url: string, width: number, height: number): Promise<void> =>
-        this.serialised(pod, () => this.openPodWindow(pod, window, url, width, height))
+    openWindow = (pod: string, window: string, url: string, width: number, height: number, target?: string): Promise<void> =>
+        this.serialised(pod, () => this.openPodWindow(pod, window, url, width, height, target))
 
-    private openPodWindow = async (pod: string, window: string, url: string, width: number, height: number): Promise<void> => {
+    /*
+        target: a Chromium window a page opened (a popup, see state), taken as this XP window's instead of a new one — when
+        it is still there and no other XP window has it.
+    */
+    private openPodWindow = async (pod: string, window: string, url: string, width: number, height: number, target?: string): Promise<void> => {
         const windows = await this.windowsOf(pod)
         const known = windows.get(window)
-        if (known && (await this.pages(pod)).some(p => p.id === known.targetId)) {
+        const pages = await this.pages(pod)
+        if (known && pages.some(p => p.id === known.targetId)) {
             await this.place(pod, known, width, height)
             return
         }
@@ -232,11 +276,16 @@ export class RemoteBrowsers {
         const used = new Set([...windows.values()].map(w => w.slot))
         const slot = [...Array(BROWSER_SLOTS).keys()].find(s => !used.has(s))
         if (slot === undefined) throw new Error(`No more than ${BROWSER_SLOTS} browser windows can be open at once.`)
-        const created = await this.devtools(pod, await this.browserPath(pod), 'Target.createTarget', { url: url || 'about:blank', newWindow: true }) as { targetId: string }
+        const taken = new Set([...windows.values()].map(w => w.targetId))
+        const adopted = target && pages.some(p => p.id === target) && !taken.has(target) ? target : undefined
+        const targetId = adopted
+            ?? (await this.devtools(pod, await this.browserPath(pod), 'Target.createTarget', { url: url || 'about:blank', newWindow: true }) as { targetId: string }).targetId
+        const created = { targetId }
         const found = await this.devtools(pod, await this.browserPath(pod), 'Browser.getWindowForTarget', { targetId: created.targetId }) as { windowId: number }
         const opened: IBrowserSlot = { targetId: created.targetId, windowId: found.windowId, slot, page: { ...slotOrigin(slot), width: 0, height: 0 } }
         windows.set(window, opened)
         await this.place(pod, opened, width, height)
+        await this.remember(pod, windows)
     }
 
     // The window's page made the size asked (bounded by its slot): Chromium lays the page out again for it.
@@ -260,7 +309,10 @@ export class RemoteBrowsers {
         if (known) {
             await this.devtools(pod, await this.browserPath(pod), 'Target.closeTarget', { targetId: known.targetId }).catch(() => { /* already closed */ })
         }
-        if (windows.size > 0) return false
+        if (windows.size > 0) {
+            await this.remember(pod, windows)
+            return false
+        }
         await this.close(pod)
         return true
     }
@@ -283,18 +335,39 @@ export class RemoteBrowsers {
         const { x, y, width, height } = known.page
         const stdin = new PassThrough()
         const stdout = new Writable({ write: (chunk: Buffer, _encoding, done) => { onData(Buffer.from(chunk).toString('base64')); done() } })
+        /*
+            Kept alive: with the page still, nothing goes either way, and a connection with no traffic is cut on the way
+            (a load balancer in front of the Kubernetes API, after some minutes). Every BROWSER_KEEPALIVE_MS, a request for
+            what changed — a message noVNC itself sends, whole, between its own (each of its writes is whole messages too).
+        */
+        const keepalive = setInterval(() => stdin.write(updateRequest(width, height)), BROWSER_KEEPALIVE_MS)
+        // it does not hold the process (a back stopping, a test ending) by itself
+        keepalive.unref?.()
+        // its x11vnc, named so that it can be ended: Kubernetes does not end what an exec started when it closes
+        const tag = vncTag(streamId)
         let closed = false
+        const finish = () => {
+            clearInterval(keepalive)
+            void this.run(pod, ['pkill', '-f', `-desktop ${tag}`]).catch(() => { /* gone already */ })
+        }
         const ended = () => {
             if (closed) return
             closed = true
+            finish()
             this.streams.delete(streamId)
             onClosed()
         }
         // x11vnc -inetd talks on its descriptor 0 both ways: socat gives it a socket (DISPLAY comes from the image)
-        const vnc = `EXEC:x11vnc -inetd -clip ${width}x${height}+${x}+${y} -nopw -quiet -noxdamage -shared`
+        /*
+            No remote cursor (-nocursor): noVNC and x11vnc disagree on the cursor shape updates, and noVNC, reading one
+            wrong, waited for bytes that never came — the screen froze (often a few keys into typing, when Chromium hides
+            the pointer) until a reconnection. The window shows the viewer's own pointer instead (the CSS). The waits
+            between updates short, so typing shows as it is typed.
+        */
+        const vnc = `EXEC:x11vnc -inetd -clip ${width}x${height}+${x}+${y} -nopw -quiet -shared -wait 10 -defer 10 -nocursor -desktop ${tag}`
         const ws = await this.cluster.execApi.exec(BROWSER_NAMESPACE, pod, BROWSER_CONTAINER, ['socat', 'STDIO', vnc], stdout, null, stdin, false, ended)
         ws.on('close', ended)
-        this.streams.set(streamId, { instanceId, pod, window, stdin, close: () => { closed = true; stdin.end(); ws.close() } })
+        this.streams.set(streamId, { instanceId, pod, window, stdin, close: () => { closed = true; finish(); stdin.end(); ws.close() } })
         await this.touch(pod)
     }
 
@@ -324,6 +397,15 @@ export class RemoteBrowsers {
         await this.touch(pod)
     }
 
+    /*
+        The window's Chromium window to the front, with the keyboard. There is no window manager on the display: the
+        keyboard stays with the window that took it last (the one opened last), whichever is clicked; the XP window in
+        front asks for it.
+    */
+    focus = async (pod: string, window: string): Promise<void> => {
+        await this.devtools(pod, await this.pagePath(pod, window), 'Page.bringToFront', {})
+    }
+
     // Back and Forward walk the page's own history; Refresh loads it again.
     key = async (pod: string, window: string, key: EBrowserKey): Promise<void> => {
         const path = await this.pagePath(pod, window)
@@ -337,10 +419,20 @@ export class RemoteBrowsers {
     }
 
     // The page the window shows: its address and title.
-    state = async (pod: string, window: string): Promise<{ url: string; title: string }> => {
-        const known = (await this.windowsOf(pod)).get(window)
+    /*
+        The page the window shows (its address and title); gone, when its Chromium window is no longer there (the page
+        closed itself); and the popups: the windows its page opened (window.open: Outlook opens a mail so) that no XP window
+        has yet — for the front to give each a window of its own.
+    */
+    state = async (pod: string, window: string): Promise<{ url: string; title: string; gone: boolean; popups: string[] }> => {
+        const windows = await this.windowsOf(pod)
+        const known = windows.get(window)
         const page = (await this.pages(pod)).find(p => p.id === known?.targetId)
-        return { url: page?.url ?? '', title: page?.title ?? '' }
+        if (!known || !page) return { url: '', title: '', gone: !!known, popups: [] }
+        const targets = await this.devtools(pod, await this.browserPath(pod), 'Target.getTargets', {}) as { targetInfos?: { targetId: string; type: string; openerId?: string }[] }
+        const taken = new Set([...windows.values()].map(w => w.targetId))
+        const popups = (targets.targetInfos ?? []).filter(t => t.type === 'page' && t.openerId === known.targetId && !taken.has(t.targetId)).map(t => t.targetId)
+        return { url: page.url, title: page.title, gone: false, popups }
     }
 
     // The pods unused for BROWSER_IDLE_MS, and not being looked at, deleted.
@@ -367,20 +459,38 @@ export class RemoteBrowsers {
 
     /*
         The pod's windows, as this back knows them. The first time (a back that started again, a pod it has not seen),
-        whatever windows Chromium has but its own are closed: nobody knows them any more, and they would take slots.
+        they are taken back from the pod itself (its WINDOWS annotation, written at every open and close), those whose
+        Chromium window is still there: a back that starts again does not take the user's pages away. Whatever other
+        windows Chromium has (but its own parked one) are closed: nobody knows them, and they would take slots.
     */
     private windowsOf = async (pod: string): Promise<Map<string, IBrowserSlot>> => {
         let windows = this.windows.get(pod)
         if (windows) return windows
         windows = new Map()
         this.windows.set(pod, windows)
+        const pages = await this.pages(pod)
+        const remembered = rememberedWindows((await this.readPod(pod))?.metadata?.annotations?.[WINDOWS])
+        for (const [window, slot] of Object.entries(remembered)) {
+            if (pages.some(p => p.id === slot.targetId)) windows.set(window, { ...slot, page: { ...slotOrigin(slot.slot), width: 0, height: 0 } })
+        }
+        const kept = new Set([...windows.values()].map(w => w.targetId))
         const browser = await this.browserPath(pod)
-        for (const page of await this.pages(pod)) {
+        for (const page of pages) {
+            if (kept.has(page.id)) continue
             const found = await this.devtools(pod, browser, 'Browser.getWindowForTarget', { targetId: page.id }).catch(() => undefined) as { bounds?: { top?: number } } | undefined
-            if ((found?.bounds?.top ?? 0) >= BROWSER_PARKING_TOP) continue
+            if ((found?.bounds?.top ?? 0) >= BROWSER_PARKED_BELOW) continue
             await this.devtools(pod, browser, 'Target.closeTarget', { targetId: page.id }).catch(() => { /* already closed */ })
         }
         return windows
+    }
+
+    // The pod's windows written on the pod, for a back that starts again (see windowsOf).
+    private remember = async (pod: string, windows: Map<string, IBrowserSlot>): Promise<void> => {
+        const value = JSON.stringify(Object.fromEntries([...windows.entries()].map(([w, s]) => [w, { targetId: s.targetId, windowId: s.windowId, slot: s.slot }])))
+        await this.cluster.coreApi.patchNamespacedPod({
+            name: pod, namespace: BROWSER_NAMESPACE,
+            body: [{ op: 'add', path: `/metadata/annotations/${WINDOWS.replace('/', '~1')}`, value }]
+        }).catch(err => this.log(`Cannot write the windows of browser pod ${pod}: ${String(err)}`))
     }
 
     /*
@@ -398,7 +508,7 @@ export class RemoteBrowsers {
             const [x, y] = JSON.parse(measured.result?.value ?? '[0,0]') as number[]
             return { x: Math.max(0, x), y: Math.max(0, y) }
         }
-        let chrome = known.page.width > 0 ? { x: 0, y: known.page.y - origin.y } : await bars()
+        let chrome = known.chrome ?? await bars()
         const fit = (c: { x: number; y: number }) => ({
             w: Math.round(Math.min(Math.max(width, BROWSER_MIN_WIDTH), BROWSER_SLOT_WIDTH - c.x)),
             h: Math.round(Math.min(Math.max(height, BROWSER_MIN_HEIGHT), BROWSER_SLOT_HEIGHT - c.y))
@@ -412,7 +522,13 @@ export class RemoteBrowsers {
             size = fit(chrome)
             await setBounds(size.w + chrome.x, size.h + chrome.y)
         }
-        known.page = { x: origin.x + Math.floor(chrome.x / 2), y: origin.y + chrome.y, width: size.w, height: size.h }
+        /*
+            Where the page is: with the window manager, Chromium draws a thin border on the sides and the bottom (as wide
+            on each), so of the height it takes, the bottom border is not above the page.
+        */
+        const border = Math.floor(chrome.x / 2)
+        known.chrome = chrome
+        known.page = { x: origin.x + border, y: origin.y + chrome.y - border, width: size.w, height: size.h }
     }
 
     private pagePath = async (pod: string, window: string): Promise<string> => {
