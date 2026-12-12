@@ -1,10 +1,11 @@
 import { FC } from 'react'
-import { IChannel, IChannelRequirements, IChannelObject, IContentProps, ISetupProps, EChannelRefreshAction, IChannelMessageAction } from '@kwirthmagnify/kwirth-common-front'
-import { EInstanceConfigScope } from '@kwirthmagnify/kwirth-common'
+import { IChannel, IChannelRequirements, IChannelObject, IContentProps, ISetupProps, EChannelRefreshAction, IChannelMessageAction, ENotifyLevel } from '@kwirthmagnify/kwirth-common-front'
+import { EInstanceConfigScope, EInstanceMessageAction, EInstanceMessageFlow, EInstanceMessageType, ESignalMessageLevel, IInstanceMessage, ISignalMessage } from '@kwirthmagnify/kwirth-common'
 import { WordmasterSetup, WordmasterIcon } from './WordmasterSetup'
 import { WordmasterTabContent } from './WordmasterTabContent'
 import { WordmasterConfig, WordmasterInstanceConfig } from './WordmasterConfig'
 import { IWordmasterData, WordmasterData } from './WordmasterData'
+import { EWordmasterMessageSubtype, IWordmasterResponse, WORDMASTER_RESPONSE } from '../common/WordmasterTypes'
 
 export class WordmasterChannel implements IChannel {
     private setupVisible = false
@@ -13,20 +14,20 @@ export class WordmasterChannel implements IChannel {
     channelId = 'wordmaster'
 
     requirements: IChannelRequirements = {
-        accessString: false,
-        clusterUrl: false,
+        accessString: true,     // every command carries it: without it the core drops the command silently
+        clusterUrl: true,       // the public page's and the API's URLs are built on it
         clusterInfo: false,
         exit: false,
         frontChannels: false,
         backChannels: false,
         metrics: false,
-        notifier: false,
+        notifier: true,         // channelObject.notify(): what the back refuses (not allowed, a word in use…)
         notifications: false,
         setup: true,
         settings: false,
         palette: false,
         userSettings: false,
-        webSocket: false,
+        webSocket: true,        // the tab's socket: the console's commands go through it
     }
 
     getScope = () => EInstanceConfigScope.NONE
@@ -34,9 +35,60 @@ export class WordmasterChannel implements IChannel {
     getSetupVisibility = (): boolean => this.setupVisible
     setSetupVisibility = (v: boolean): void => { this.setupVisible = v }
 
-    // The console's messages arrive in F4: until then the back sends nothing but signals.
-    processChannelMessage = (_channelObject: IChannelObject, _wsEvent: MessageEvent): IChannelMessageAction =>
-        ({ action: EChannelRefreshAction.NONE })
+    processChannelMessage = (channelObject: IChannelObject, wsEvent: MessageEvent): IChannelMessageAction => {
+        const message = JSON.parse(wsEvent.data) as IInstanceMessage
+        const data = channelObject.data as IWordmasterData
+        switch (message.type) {
+            case EInstanceMessageType.SIGNAL: {
+                const signal = message as ISignalMessage
+                if (signal.flow === EInstanceMessageFlow.RESPONSE && signal.action === EInstanceMessageAction.START) channelObject.instanceId = signal.instance
+                // What the back refuses reaches the user, by its level; the buttons stop waiting.
+                if (signal.level === ESignalMessageLevel.WARNING || signal.level === ESignalMessageLevel.ERROR) {
+                    channelObject.notify?.(channelObject.channelId, signal.level === ESignalMessageLevel.ERROR ? ENotifyLevel.ERROR : ENotifyLevel.WARNING, signal.text ?? '')
+                    data.busy = false
+                    return { action: EChannelRefreshAction.REFRESH }
+                }
+                // START answered: the tab asks for its first data as soon as it has an instance.
+                return { action: signal.action === EInstanceMessageAction.START ? EChannelRefreshAction.REFRESH : EChannelRefreshAction.NONE }
+            }
+            case EInstanceMessageType.DATA: {
+                const response = message as IWordmasterResponse
+                if (response.msgtype !== WORDMASTER_RESPONSE) return { action: EChannelRefreshAction.NONE }
+                if (response.canAdmin !== undefined) data.canAdmin = response.canAdmin
+                switch (response.subtype) {
+                    case EWordmasterMessageSubtype.OVERVIEW:
+                        data.counts = response.counts
+                        data.settings = response.settings
+                        data.today = response.today
+                        break
+                    case EWordmasterMessageSubtype.WORDS:
+                        data.words = response.words ?? []
+                        data.wordsTotal = response.total ?? 0
+                        break
+                    case EWordmasterMessageSubtype.IMPORT:
+                        data.importResult = response.importResult
+                        data.counts = response.counts
+                        break
+                    case EWordmasterMessageSubtype.EXPORT:
+                        data.exportText = response.exportText ?? ''
+                        break
+                    case EWordmasterMessageSubtype.CALENDAR:
+                        data.calendar = response.calendar ?? []
+                        data.today = response.today
+                        break
+                    case EWordmasterMessageSubtype.STATS:
+                        data.stats = response.stats ?? []
+                        break
+                    case EWordmasterMessageSubtype.SETTINGS:
+                        data.settings = response.settings
+                        break
+                }
+                data.busy = false
+                return { action: EChannelRefreshAction.REFRESH }
+            }
+        }
+        return { action: EChannelRefreshAction.NONE }
+    }
 
     initChannel = async (channelObject: IChannelObject): Promise<boolean> => {
         channelObject.data = new WordmasterData()
@@ -46,7 +98,10 @@ export class WordmasterChannel implements IChannel {
     }
 
     startChannel = (channelObject: IChannelObject): boolean => {
-        (channelObject.data as IWordmasterData).started = true
+        const data = channelObject.data as IWordmasterData
+        // A new instance: whatever the previous one showed is gone; the tab asks again.
+        Object.assign(data, new WordmasterData(), { tab: data.tab })
+        data.started = true
         return true
     }
 

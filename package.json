@@ -38,6 +38,7 @@
         "express": "^4.22.3",
         "react": "^18.3.0",
         "react-dom": "^18.3.0",
+        "recharts": "^2.13.3",
         "typescript": "^5.4.0"
     }
 }

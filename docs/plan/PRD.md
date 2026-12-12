@@ -3,7 +3,9 @@
 > Documento de definición de producto. **Previo al diseño técnico**: describe qué tiene que pasar y por qué,
 > no cómo se implementa. El desglose en fases y streams vivirá en `PLAN.md`, junto a este documento.
 >
-> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). Sin abiertos.
+> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). El 2026-12-12 el usuario
+> cambió la entrada a la party (token en vez de emails, §11): D18, D19, D22 y D24 revisadas, D23 retirada.
+> **Abierto: P4** (código corto para teclear el token).
 >
 > Plugin **OSS de jfvilas**: scope `@jfvilas`, licencia MIT, repo `github.com/jfvilas/kwirth`
 > (`plugins/wordmaster`). Repo anidado propio, rama `master`, gitignorado en el core.
@@ -227,55 +229,53 @@ Cerrados por el usuario el 2026-12-12 (antes A1, A2, A3 y A5):
 
 ## 11. Modo party
 
-Añadido el 2026-12-12. Un jugador crea una **sala** e invita a otros por email. Se juega **por turnos**: en cada
-ronda le toca a un participante proponer la palabra, y la juegan los demás. Convive con la palabra del día, que
-no cambia.
+Añadido el 2026-12-12. Un jugador crea una **sala**, que genera un **token**; los demás entran con ese token.
+Se juega **por turnos**: en cada ronda le toca a un participante proponer la palabra, y la juegan los demás.
+Convive con la palabra del día, que no cambia.
+
+> **Revisado el 2026-12-12 (usuario)**: no hay invitaciones por email. Crear la sala genera un token (un UID);
+> el anfitrión lo comparte y los invitados lo introducen en la página, o lo reciben ya puesto en una URL con un
+> query parameter. Cambian RF20–RF22, RF26, RF27, D18, D19, D22, D24 y desaparece D23 (sender de email).
 
 ### Flujo
 
-```
- anfitrión                 Wordmaster                      invitados
-    │  email + config sala     │                                │
-    ├─────────────────────────►│  enlace de verificación        │
-    │◄─────────────────────────┤  (sin verificar no hay sala)   │
-    │  confirma                │                                │
-    ├─────────────────────────►│  invitación con enlace personal│
-    │                          ├───────────────────────────────►│
-    │  empieza                 │  orden de turnos al azar       │
-    ├─────────────────────────►│                                │
-    │            ┌─────────────┴─────────── por cada turno ───────────────┐
-    │            │ al de turno: "te toca", tiempo limitado para proponer  │
-    │            │   palabra válida → ronda para los demás                │
-    │            │   sin palabra válida a tiempo → no juega esta ronda    │
-    │            │                     y propone el siguiente             │
-    │            └─────────────┬──────────────────────────────────────────┘
-    │                 clasificación por ronda y total           │
-```
+1. El anfitrión crea la sala en la página pública (su nombre visible, modo de juego, tiempo para proponer).
+   Wordmaster le devuelve el **token** de la sala.
+2. El anfitrión lo comparte como quiera (chat, en voz alta…): el **token** a secas o la **URL** que lo lleva,
+   `<página pública>?room=<token>`.
+3. Cada invitado introduce el token en la página, o abre la URL y ya lo tiene puesto. Elige su nombre visible y
+   entra en la sala de espera.
+4. El anfitrión empieza la sala: se sortea el orden de turnos y desde ese momento ya no entra nadie más.
+5. Por cada turno: al que le toca, «te toca» y tiempo limitado para proponer. Con palabra válida, ronda para los
+   demás; sin ella a tiempo, no juega esa ronda y propone el siguiente.
+6. Clasificación por ronda y total.
 
 ### Requisitos
 
-- **RF20** Crear sala desde la página pública: email y nombre visible del anfitrión, emails de los invitados,
-  modo de juego (D20) y tiempo para proponer (D19).
-- **RF21** La sala no existe hasta que el anfitrión pulsa el enlace de verificación que le llega a su email.
-- **RF22** Cada invitado recibe un email con un **enlace personal**. Ese enlace es su identidad en la sala: no
-  hay cuentas ni contraseñas.
+- **RF20** Crear sala desde la página pública: nombre visible del anfitrión, modo de juego (D20) y tiempo para
+  proponer (D19). Al crearla se genera su **token**, que la página muestra con dos acciones: copiar el token y
+  compartir la URL (`?room=<token>`; en el móvil, la hoja de compartir del sistema).
+- **RF21** Entrar en una sala: introduciendo el token en la página, o abriendo la URL con `?room=<token>`, que
+  lo deja puesto. El jugador elige su nombre visible (único dentro de la sala). Se puede entrar hasta que el
+  anfitrión empieza la sala.
+- **RF22** Al entrar, el back le da al jugador un **identificador propio** que la página guarda en el navegador
+  (localStorage): es su identidad en la sala, la que le deja volver si recarga o se le cierra la pestaña. No hay
+  cuentas ni contraseñas. El anfitrión es el jugador que creó la sala.
 - **RF23** Las palabras se proponen **por turnos** (D19): en cada ronda, un participante, y solo él, propone la
   palabra, con tiempo limitado. Tiene que ser un *intento válido* de 5 letras. Nadie más la ve.
 - **RF24** La ronda la juegan todos menos quien la propuso (D21). Cada participante tiene **un turno** de
   proponer, así que hay tantos turnos como participantes.
 - **RF25** Clasificación por ronda y total, visible para todos los de la sala. Al terminar se ven todas las
   palabras, con quién propuso cada una y el enlace a la RAE.
-- **RF26** El anfitrión puede quitar a un participante, reenviar una invitación y cancelar la sala.
-- **RF27** Admin: lista de salas (activas y terminadas), cancelar una sala, límites (D22) y el sender de email
-  que se usa (D23).
+- **RF26** El anfitrión puede quitar a un participante (antes y durante la sala) y cancelar la sala.
+- **RF27** Admin: lista de salas (activas y terminadas), cancelar una sala y límites (D22).
 
 ### Decisiones
 
-- **D18 — Cualquiera puede crear sala, verificando antes su email** (respuesta del usuario). Sin verificar no se
-  envía ni una invitación.
+- **D18 — Cualquiera puede crear sala, sin registrarse ni dar un email** (revisado por el usuario el
+  2026-12-12; antes pedía verificar el email). El abuso lo frenan los límites de D22.
 - **D19 — Propuestas por turnos, con tiempo limitado** (respuesta del usuario a P1). Al empezar la sala se sortea
-  el orden. En cada turno, a quien le toca se le avisa (en pantalla y, en *Tiempo limitado*, también por email)
-  y tiene un tiempo para proponer: por defecto **60 s** en los modos en directo y **15 min** en *Tiempo
+  el orden. En cada turno, a quien le toca se le avisa en pantalla y tiene un tiempo para proponer: por defecto **60 s** en los modos en directo y **15 min** en *Tiempo
   limitado*. El anfitrión puede cambiarlos. Si no propone una palabra válida a tiempo, **pierde su turno, no
   juega esa ronda, sigue en la sala** y propone el siguiente del orden.
 - **D20 — Modos de juego**, que elige el anfitrión al crear la sala (respuesta del usuario a P2: son modos de
@@ -291,14 +291,14 @@ no cambia.
   Puntos por ronda: 1.º = N, 2.º = N−1… (N = jugadores de la ronda); quien falla, 0. En *Al más rápido*, 1 punto
   al ganador. El total de la sala es la suma.
 - **D21 — Quien propone no juega su ronda** y no suma ni resta en ella (respuesta del usuario).
-- **D22 — Límites contra el abuso**, configurables por el admin: invitados por sala (por defecto 20), salas por
-  email y día (por defecto 3), salas activas a la vez (por defecto 50).
-- **D23 — El email lo envía un sender de Kwirth** (`email-smtp`, `email-resend`…), el que elija el admin en
-  Ajustes. Wordmaster no monta su propio envío de correo. Si no hay sender configurado, el modo party está
-  apagado.
-- **D24 — D6 cambia para el modo party**: la sala guarda el email y el nombre de cada participante, su palabra y
-  sus resultados. **Se borra todo a los 30 días** de terminar o cancelar la sala (configurable). La palabra del
-  día sigue sin guardar nada personal.
+- **D22 — Límites contra el abuso**, configurables por el admin: jugadores por sala (por defecto 20), salas
+  creadas por cliente y día (por defecto 3; el cliente es el mismo que el del límite de peticiones, la IP real
+  tras el proxy), salas activas a la vez (por defecto 50).
+- ~~**D23 — El email lo envía un sender de Kwirth**~~ — **retirada** el 2026-12-12: sin invitaciones por email,
+  el modo party no envía correo y no depende de ningún sender.
+- **D24 — D6 cambia para el modo party**: la sala guarda el nombre visible de cada participante (no su email: no
+  se pide), su palabra y sus resultados. **Se borra todo a los 30 días** de terminar o cancelar la sala
+  (configurable). La palabra del día sigue sin guardar nada personal.
 - **D25 — Marcador en vivo** por eventos del servidor (SSE) en el router público. No hace falta websocket
   público.
 - **D26 — La solución de cada ronda tampoco llega al navegador** hasta que el jugador termina esa ronda (como
@@ -306,16 +306,22 @@ no cambia.
 
 ### En voz alta
 
-- **Un enlace personal es una identidad débil**: quien lo tenga (un correo reenviado) juega por ese
-  participante. Para un juego entre conocidos es aceptable.
+- **El token es la única llave de la sala**: quien lo tenga entra, como el código de una reunión. Por eso no se
+  puede adivinar (un UUID v4: 122 bits al azar), se deja de poder entrar al empezar la sala y el anfitrión puede
+  quitar a quien no reconozca (RF26).
+- **La identidad del jugador vive en su navegador** (RF22): si cambia de dispositivo o borra los datos del
+  navegador a mitad de sala, entra como otro jugador (y solo antes de que empiece). Para un juego entre conocidos
+  es aceptable.
 - **En la ventana se puede hacer trampa** (buscar ayuda, dos pestañas). El reloj por jugador lo limita, pero no
   lo impide.
-- **Guardamos emails de terceros**, que no han dado nada más que su dirección al anfitrión. Por eso el borrado
-  a los 30 días (D24) y el pie de cada email: quién te invita y cómo no volver a recibir nada de esa sala.
-- **El envío de email depende del sender configurado**. Sin él, el modo party no está disponible.
+- **Ya no guardamos datos de terceros**: sin emails, la sala solo tiene los nombres visibles que cada uno eligió.
 
 ### Abierto (party)
 
 - ~~P1~~ — cerrado en D19 (turnos con tiempo limitado).
 - ~~P2~~ — cerrado en D20 (son modos de juego; de momento, cuatro).
 - ~~P3~~ — confirmada la tabla de D20 tal cual (2026-12-12).
+- **P4** — **Teclear el token en el móvil**. Un UUID tiene 36 caracteres: compartido por URL no importa, pero
+  dictado o tecleado es incómodo. Opciones: (a) solo el UUID, y la URL como camino normal; (b) además del UUID,
+  un **código corto** de la sala (p. ej. 6 letras, válido solo mientras se puede entrar), que es lo que se
+  teclea. Propuesta: (b).

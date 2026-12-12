@@ -267,18 +267,20 @@ En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` par
   (los tests nunca llaman a `dle.rae.es`).
 
 ### F6 — Modo party (PRD §11)
-- Tablas: `rooms`, `room_players` (email, nombre, token del enlace personal, palabra propuesta),
-  `room_rounds`, `room_results`. Borrado a los 30 días (D24) en un barrido periódico.
-- Verificación del anfitrión e invitaciones por el sender de email elegido en Ajustes
-  (`backChannelObject.senders`, referencia: `plugins/asteroids/src/back/index.ts`). Límites de D22.
+- Tablas: `rooms` (token UUID de la sala), `room_players` (nombre visible, identificador propio del jugador,
+  anfitrión sí/no, palabra propuesta), `room_rounds`, `room_results`. Borrado a los 30 días (D24) en un barrido
+  periódico. **Sin emails ni sender** (PRD §11 revisado el 2026-12-12).
+- Crear sala devuelve el token; entrar con el token (a mano o por `?room=<token>`) devuelve el identificador del
+  jugador, que la SPA guarda en localStorage. Límites de D22 por cliente (`clientOf`). Pendiente P4 (código corto).
 - Motor de sala: orden de turnos al azar, turno de propuesta con tiempo limitado y paso al siguiente si no hay
   palabra válida (D19), quien propone o pierde su turno no juega esa ronda (D21), los cuatro modos de juego
   (D20). Las soluciones nunca salen antes de tiempo (D26).
-- API pública `/api/v1/rooms/…` autenticada por el token del enlace personal; marcador por SSE (D25).
-- Página: crear sala, sala de espera, proponer palabra, jugar ronda, clasificación.
-- Consola: lista de salas, cancelar, límites, sender (RF27).
+- API pública `/api/v1/rooms/…` autenticada por el identificador del jugador; marcador por SSE (D25).
+- Página: crear sala (token con copiar y compartir), entrar con token, sala de espera, proponer palabra, jugar
+  ronda, clasificación.
+- Consola: lista de salas, cancelar, límites (RF27).
 - **Hecho cuando**: tests del motor de sala (modos, desempates, ventana que cierra) y e2e de una sala de 3
-  jugadores en directo y otra en ventana. **El e2e nunca manda emails reales**: usa un sender de pruebas.
+  jugadores en directo (uno entra por URL, otro tecleando el token) y otra en ventana.
 
 ### F7 — Publicación
 - README (qué es, cómo exponer la ruta, API con ejemplos `curl`), guía en `docs/`, icono SVG propio.

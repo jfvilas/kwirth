@@ -13,6 +13,8 @@ const kwirthGlobalsPlugin = {
             '@mui/icons-material': 'window.__kwirth__.MUI.icons',
             '@kwirthmagnify/kwirth-common': 'window.__kwirth__.kwirthCommon',
             '@kwirthmagnify/kwirth-common-front': 'window.__kwirth__.kwirthCommonFront',
+            // The curated icon set: the core's MUI icons barrel is a superset of it (never bundled).
+            '@kwirthmagnify/kwirth-common-front/icons': 'window.__kwirth__.MUI.icons',
             /*
                 🔴 Everything the core publishes on window.__kwirth__ goes HERE, used or not: a
                 package that is NOT on this map gets BUNDLED. llm-router (then vllm) shipped a 1 MB front.js without
