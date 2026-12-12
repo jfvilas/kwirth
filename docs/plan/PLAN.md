@@ -187,6 +187,24 @@ mensajes de canal de la consola (comandos y respuestas) son de F4 y se validará
 - Publicar `@jfvilas/kwirth-plugin-wordmaster`, añadir su entrada al `manifest.json` raíz de jfvilas/kwirth, crear
   el tag y subir con subtree.
 
+## Estado
+
+**2026-12-12 — F0, F1 y F2 hechas** (48 tests en verde con `KWIRTH_SQL_PORT=5433 npm test`; cobertura: motor y
+días al 100 %, total 97 %).
+- F0: canal autónomo, router delegado con alias `wordmaster` (`/health`), build y watch con express y common-sql
+  mapeados al core (`back.js` de 29 KB, sin express dentro), esquema en Postgres.
+  ⏳ **Falta** cargarlo en el dev (`"wordmaster": "../plugins/wordmaster/dist"` en `back/kwirth-dev.json`) y
+  comprobar `/channel/wordmaster/health` sin login. No se hizo porque había un e2e de Agora en marcha y guardar
+  ese fichero reinicia el back.
+- F1: `normalizeWord`, `scoreGuess` y `raeUrl` en `src/common/Engine.ts`; fechas en `src/common/Days.ts`. El test
+  encontró un fallo real: `'ß'.toUpperCase()` es `'SS'`. Ahora se pasa a mayúsculas letra a letra y se rechaza.
+- F2: repositorios, API v1 (`today`, `guess`, `solution`, `openapi.json`), límite de peticiones, interruptor.
+  Sin cubrir: las ramas de base de datos caída (503 `NOT_READY`) y `listStats`, que se usará en F4.
+
+**Dos fronts** (recordatorio del usuario): la consola de Kwirth (`src/front`) y la **SPA móvil** pública
+(`src/public`), que sirve el back. La portada de la SPA es el SVG del usuario, `src/public/wordmaster.svg`
+(fondo azul noche, corona, fichas verde/dorado/pizarra): **su paleta manda sobre D10** en F3.
+
 ## Abierto
 - D15 (enlace a la RAE) obliga a que `words` guarde la forma original además de la normalizada: entra en F2.
   D16 (cabeceras anti-iframe) entra en F3.

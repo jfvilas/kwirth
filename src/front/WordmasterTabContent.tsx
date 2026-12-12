@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { IContentProps, ChannelNotStarted } from '@kwirthmagnify/kwirth-common-front'
-import { Box, List, ListItem, ListItemText, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { Spellcheck } from '@mui/icons-material'
 import { IWordmasterData } from './WordmasterData'
 
 export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentProps) => {
     const data = props.channelObject?.data as IWordmasterData
-    const messages = data?.messages ?? []
 
     // The tab fills the window from wherever it starts; the top is measured against the PAGE (+ scrollY), not the
     // viewport: measured against the viewport, any scroll of the page makes the tab grow by that much, for ever.
@@ -35,13 +34,8 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                 <Spellcheck color='primary' />
                 <Typography variant='h6'>Wordmaster</Typography>
             </Box>
-            <List dense sx={{ overflow: 'auto', flex: 1 }}>
-                {messages.map((msg, i) => (
-                    <ListItem key={i} disablePadding>
-                        <ListItemText primary={msg} slotProps={{ primary: { variant: 'body2', sx: { fontFamily: 'monospace' } } }} />
-                    </ListItem>
-                ))}
-            </List>
+            {/* The console (dictionary, calendar, statistics, settings) arrives in F4. */}
+            <Typography variant='body2' color='text.secondary'>The Wordmaster console is under construction.</Typography>
         </Box>
     )
 }

@@ -5,7 +5,6 @@ import { WordmasterSetup, WordmasterIcon } from './WordmasterSetup'
 import { WordmasterTabContent } from './WordmasterTabContent'
 import { WordmasterConfig, WordmasterInstanceConfig } from './WordmasterConfig'
 import { IWordmasterData, WordmasterData } from './WordmasterData'
-import { IWordmasterMessageResponse } from '../common/WordmasterTypes'
 
 export class WordmasterChannel implements IChannel {
     private setupVisible = false
@@ -35,12 +34,9 @@ export class WordmasterChannel implements IChannel {
     getSetupVisibility = (): boolean => this.setupVisible
     setSetupVisibility = (v: boolean): void => { this.setupVisible = v }
 
-    processChannelMessage = (channelObject: IChannelObject, wsEvent: MessageEvent): IChannelMessageAction => {
-        const msg = JSON.parse(wsEvent.data) as IWordmasterMessageResponse
-        const data = channelObject.data as IWordmasterData
-        if (msg.text) data.messages.push(msg.text)
-        return { action: EChannelRefreshAction.REFRESH }
-    }
+    // The console's messages arrive in F4: until then the back sends nothing but signals.
+    processChannelMessage = (_channelObject: IChannelObject, _wsEvent: MessageEvent): IChannelMessageAction =>
+        ({ action: EChannelRefreshAction.NONE })
 
     initChannel = async (channelObject: IChannelObject): Promise<boolean> => {
         channelObject.data = new WordmasterData()
@@ -50,9 +46,7 @@ export class WordmasterChannel implements IChannel {
     }
 
     startChannel = (channelObject: IChannelObject): boolean => {
-        const data = channelObject.data as IWordmasterData
-        data.messages = []
-        data.started = true
+        (channelObject.data as IWordmasterData).started = true
         return true
     }
 

@@ -1,0 +1,100 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import express from 'express'
+import { Server } from 'http'
+import { AddressInfo } from 'net'
+import { setupPgTest } from './pg-setup'
+import { ensureSchemaOnce } from '../src/back/db/Schema'
+import { upsertWords } from '../src/back/db/WordRepository'
+import { pinDay } from '../src/back/db/CalendarRepository'
+import { getSettings, saveSettings } from '../src/back/db/SettingsRepository'
+import { forgetSettings } from '../src/back/api/Answers'
+import { buildDelegatingRouter, buildRouter, registerRouter } from '../src/back/api/Router'
+import { todayIn } from '../src/common/Days'
+import { API_V1, EApiError, WORDMASTER_ROUTER_ALIAS } from '../src/common/WordmasterTypes'
+
+/*
+    The router over real HTTP, mounted the way the core mounts it (<root>/channel/<alias>, no authentication), with
+    the delegating router in front so that the hot-reload path is the one tested.
+*/
+
+const pg = setupPgTest('router')
+let server: Server
+let base = ''
+
+before(async () => {
+    await ensureSchemaOnce()
+    await upsertWords([{ word: 'DUQUE', display: 'duque', isSolution: true }, { word: 'ROPAS', display: 'ropas', isSolution: false }])
+    const settings = await getSettings()
+    await pinDay(todayIn(settings.timeZone), 'DUQUE')
+    const app = express()
+    app.use(`/channel/${WORDMASTER_ROUTER_ALIAS}`, buildDelegatingRouter())
+    registerRouter(buildRouter(() => {}, '9.9.9'))
+    server = app.listen(0)
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/channel/${WORDMASTER_ROUTER_ALIAS}`
+})
+after(async () => {
+    server.close()
+    await pg.cleanup()
+})
+
+test('health: public, with the version', async () => {
+    const res = await fetch(`${base}/health`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { ok: true, version: '9.9.9' })
+})
+
+test('today and a guess over HTTP, never cached', async () => {
+    const today = await fetch(`${base}${API_V1}/today`)
+    assert.equal(today.status, 200)
+    assert.equal(today.headers.get('cache-control'), 'no-store')
+    const { date } = await today.json() as { date: string }
+    const guess = await fetch(`${base}${API_V1}/guess`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, guesses: ['ropas'] }) })
+    assert.equal(guess.status, 200)
+    assert.equal((await guess.json() as { accepted: boolean }).accepted, true)
+})
+
+test('a body that is not JSON is the API\'s 400 in JSON, not express\'s HTML', async () => {
+    const res = await fetch(`${base}${API_V1}/guess`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' })
+    assert.equal(res.status, 400)
+    assert.equal((await res.json() as { error: string }).error, EApiError.BAD_REQUEST)
+})
+
+test('an unknown API route is the API\'s 404 in JSON', async () => {
+    const res = await fetch(`${base}${API_V1}/nothing`)
+    assert.equal(res.status, 404)
+    assert.equal((await res.json() as { error: string }).error, EApiError.NOT_FOUND)
+})
+
+test('openapi: the contract, with this server', async () => {
+    const res = await fetch(`${base}${API_V1}/openapi.json`)
+    assert.equal(res.status, 200)
+    const doc = await res.json() as { openapi: string, servers: { url: string }[], paths: Record<string, unknown> }
+    assert.equal(doc.openapi, '3.0.3')
+    assert.equal(doc.servers[0].url, `/channel/${WORDMASTER_ROUTER_ALIAS}${API_V1}`)
+    assert.deepEqual(Object.keys(doc.paths), ['/today', '/guess', '/solution/{date}'])
+})
+
+test('rate limit: past the limit of the settings, 429 (RF14)', async () => {
+    const settings = await getSettings()
+    await saveSettings({ ...settings, rateLimitPerMinute: 3 }, 'test')
+    forgetSettings()
+    // a fresh router: a fresh window, not the requests of the tests above
+    registerRouter(buildRouter(() => {}, '9.9.9'))
+    try {
+        const statuses: number[] = []
+        for (let i = 0; i < 5; i++) statuses.push((await fetch(`${base}${API_V1}/today`)).status)
+        assert.deepEqual(statuses, [200, 200, 200, 429, 429])
+        // health is not part of the API and is not limited
+        assert.equal((await fetch(`${base}/health`)).status, 200)
+    }
+    finally {
+        await saveSettings(settings, 'test')
+        forgetSettings()
+    }
+})
+
+test('hot reload: the mounted router serves the latest registered one', async () => {
+    registerRouter(buildRouter(() => {}, '10.0.0'))
+    assert.deepEqual(await (await fetch(`${base}/health`)).json(), { ok: true, version: '10.0.0' })
+})

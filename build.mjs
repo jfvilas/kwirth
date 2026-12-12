@@ -48,8 +48,13 @@ const kwirthBackGlobalsPlugin = {
         const backGlobals = {
             '@kwirthmagnify/kwirth-common': 'global.__kwirth_back__.kwirthCommon',
             '@kwirthmagnify/kwirth-common-back': 'global.__kwirth_back__.kwirthCommonBack',
+            // The SQL service is the core's: one pool configuration for every plugin, never bundled (as IRIA Demo, Specula).
+            '@kwirthmagnify/kwirth-common-sql': 'global.__kwirth_back__.kwirthCommonSql',
+            '@kwirthmagnify/kwirth-common-sql/back': 'global.__kwirth_back__.kwirthCommonSql',
+            // The core's express: the back is loaded from a temporary folder, where require('express') finds nothing.
+            'express': 'global.__kwirth_back__.express',
         }
-        build.onResolve({ filter: /^@kwirthmagnify\/kwirth-common(-back)?$/ }, (args) => {
+        build.onResolve({ filter: /^(@kwirthmagnify\/kwirth-common(-back|-sql(\/back)?)?|express)$/ }, (args) => {
             if (backGlobals[args.path]) return { path: args.path, namespace: 'kwirth-back-globals' }
         })
         build.onLoad({ filter: /.*/, namespace: 'kwirth-back-globals' }, (args) => ({
@@ -78,6 +83,8 @@ else {
 
 fs.mkdirSync('dist', { recursive: true })
 
+const pkgVersion = JSON.parse(fs.readFileSync('package.json', 'utf-8')).version
+
 await esbuild.build({
     entryPoints: ['src/front/index.ts'],
     bundle: true,
@@ -101,7 +108,9 @@ await esbuild.build({
     target: 'node20',
     outfile: 'dist/back.js',
     plugins: [kwirthBackGlobalsPlugin],
-    external: ['express'],
+    define: { __WORDMASTER_VERSION__: JSON.stringify(pkgVersion) },
+    // ⛔ express is NOT external: external wins over the plugins, and its require would skip the mapping above.
+    external: ['knex', 'pg'],
     loader: { '.ts': 'ts' },
     minify: false,
 })
