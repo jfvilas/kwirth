@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { AppBar, Box, Button, Chip, Divider, Paper, Stack, Toolbar, Typography } from '@mui/material'
-import { ChannelNotStarted, IContentProps, HelpButton as _HelpButton, pluginDocsUrl as _pluginDocsUrl } from '@kwirthmagnify/kwirth-common-front'
+import { Box, Button, Chip, Divider, Paper, Stack, Typography } from '@mui/material'
+import { ChannelAppBar, ChannelNotStarted,IContentProps, HelpButton as _HelpButton, pluginDocsUrl as _pluginDocsUrl } from '@kwirthmagnify/kwirth-common-front'
 import { ENotifyLevel } from '@kwirthmagnify/kwirth-common'
 import { IRallyxData } from './RallyxData'
 import { IRallyxConfig } from './RallyxConfig'
@@ -138,23 +138,10 @@ export const RallyxTabContent: React.FC<IContentProps> = (props: IContentProps) 
             `The score could not be saved: ${detail}. Stop and start the channel and try again.`)
     }, [rallyxData, playerName])
 
-    const isFullscreen = (props.channelObject as unknown as { isFullscreen?: boolean }).isFullscreen === true
-
     return (
         <>
-        {isFullscreen && (
-            <AppBar position='sticky' color='default' elevation={1} sx={{ zIndex: 1300 }}>
-                <Toolbar sx={{ gap: 1.5 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center' }}>{RallyxIcon}</Box>
-                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-                        <Typography variant='h6' sx={{ fontWeight: 700 }}>Rally-X</Typography>
-                        {props.channelObject.clusterName && <Typography variant='subtitle1' sx={{ fontWeight: 600, color: 'text.secondary' }}>· {props.channelObject.clusterName}</Typography>}
-                    </Box>
-                    <Box sx={{ flex: 1 }} />
-                    {props.channelObject.clusterUrl && <Typography variant='caption' color='text.secondary'>{props.channelObject.clusterUrl}</Typography>}
-                </Toolbar>
-            </AppBar>
-        )}
+        {/* In full screen, the common bar (common-front ChannelAppBar): icon, name, cluster. Nothing outside full screen. */}
+        <ChannelAppBar channelObject={props.channelObject} icon={RallyxIcon} name='Rally-X' />
         <Box
             ref={containerRef}
             tabIndex={0}
