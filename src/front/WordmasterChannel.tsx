@@ -23,7 +23,7 @@ export class WordmasterChannel implements IChannel {
         metrics: false,
         notifier: true,         // channelObject.notify(): what the back refuses (not allowed, a word in use…)
         notifications: false,
-        setup: true,
+        setup: false,           // nothing to configure per instance: the game's settings live in the console's Settings tab
         settings: false,
         palette: false,
         userSettings: false,

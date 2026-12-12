@@ -19,8 +19,9 @@ const WordmasterSetup: React.FC<ISetupProps> = (props: ISetupProps) => {
     }
 
     return (
+        // never shown (requirements.setup = false): the minimal dialog the IChannel contract asks for
         <Dialog open={true}>
-            <DialogTitle>Wordmaster settings</DialogTitle>
+            <DialogTitle>Wordmaster</DialogTitle>
             <DialogContent>
             </DialogContent>
             <DialogActions>
