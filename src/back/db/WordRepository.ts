@@ -38,6 +38,38 @@ export const knownWords = async (words: string[]): Promise<Set<string>> => {
 export const getWord = async (word: string): Promise<IWordmasterWord | undefined> =>
     getDb()(TABLE_WORDS).select('word', 'display', { isSolution: 'is_solution' }).where({ word }).first()
 
+// RF15: a page of the dictionary, alphabetical, filtered by a piece of the (normalized) word.
+export const listWords = async (search: string, offset: number, limit: number, solutionsOnly: boolean): Promise<{ words: IWordmasterWord[], total: number }> => {
+    const filtered = () => {
+        const q = getDb()(TABLE_WORDS)
+        if (search) q.where('word', 'like', `%${search.replace(/[%_\\]/g, '\\$&')}%`)
+        if (solutionsOnly) q.where('is_solution', true)
+        return q
+    }
+    const row: { total?: string | number } | undefined = await filtered().count({ total: '*' }).first()
+    const words: IWordmasterWord[] = await filtered()
+        .select('word', 'display', { isSolution: 'is_solution' })
+        .orderBy('word')
+        .offset(offset)
+        .limit(limit)
+    return { words, total: Number(row?.total ?? 0) }
+}
+
+// Every word as written, one per line, alphabetical: what an import takes back.
+export const exportWords = async (solutionsOnly: boolean): Promise<string> => {
+    const q = getDb()(TABLE_WORDS).select('display').orderBy('word')
+    if (solutionsOnly) q.where('is_solution', true)
+    const rows: { display: string }[] = await q
+    return rows.map(r => r.display).join('\n') + (rows.length ? '\n' : '')
+}
+
+// Whether the word exists; its mark set as asked.
+export const setSolution = async (word: string, isSolution: boolean): Promise<boolean> =>
+    (await getDb()(TABLE_WORDS).where({ word }).update({ is_solution: isSolution })) > 0
+
+export const deleteWord = async (word: string): Promise<boolean> =>
+    (await getDb()(TABLE_WORDS).where({ word }).delete()) > 0
+
 export const countWords = async (): Promise<{ words: number, solutions: number }> => {
     const row: { words: string | number, solutions: string | number } | undefined = await getDb()(TABLE_WORDS)
         .select(getDb().raw('count(*) as words'), getDb().raw('count(*) filter (where is_solution) as solutions'))

@@ -1,4 +1,4 @@
-import { IExtensionScope } from '@kwirthmagnify/kwirth-common'
+import { IExtensionScope, IInstanceMessage, scopeAllows } from '@kwirthmagnify/kwirth-common'
 
 /*
     Wordmaster's shared contract: the back, the public mobile SPA (src/public), the Kwirth console (src/front) and the
@@ -122,6 +122,81 @@ export const WORDMASTER_SCOPES: IExtensionScope[] = [
     { scope: EWordmasterScope.VIEW, label: 'Wordmaster · View', description: 'See the dictionary, the calendar and the statistics' },
     { scope: EWordmasterScope.ADMIN, label: 'Wordmaster · Admin', description: 'Change the dictionary, the calendar and the settings' }
 ]
+
+// Ladder: a higher scope grants the lower ones; Kwirth's global 'admin' is a superuser at the top.
+export const WORDMASTER_SCOPE_LADDER: string[] = ['', EWordmasterScope.VIEW, EWordmasterScope.ADMIN, 'admin']
+
+// Whether any resource of the accessKey carries a scope at or above the required one: common's rule (scopeAllows).
+export const hasWordmasterScope = (resources: string | undefined, required: EWordmasterScope): boolean =>
+    scopeAllows(resources ?? '', required, (scope) => WORDMASTER_SCOPE_LADDER.indexOf(scope))
+
+// ── The console's channel messages (F4, validated 2026-12-12) ─────────────────────────────────────────
+
+export const WORDMASTER_REQUEST = 'wordmastermessage'
+export const WORDMASTER_RESPONSE = 'wordmastermessageresponse'
+
+export enum EWordmasterCommand {
+    OVERVIEW = 'overview',              // VIEW: counts, settings, today, canAdmin
+    LIST_WORDS = 'listwords',           // VIEW: paged search
+    IMPORT_WORDS = 'importwords',       // ADMIN: text, one word per line, as solutions or as valid guesses
+    SET_SOLUTION = 'setsolution',       // ADMIN: mark or unmark a word as a solution
+    DELETE_WORD = 'deleteword',         // ADMIN: not while it is (or will be) some day's word
+    EXPORT_WORDS = 'exportwords',       // VIEW: text to download
+    GET_CALENDAR = 'getcalendar',       // VIEW: the past and the next 30 days
+    PIN_DAY = 'pinday',                 // ADMIN: fix the word of a future day (it must be a solution)
+    GET_STATS = 'getstats',             // VIEW: the counters per day of a range
+    GET_SETTINGS = 'getsettings',       // VIEW
+    SET_SETTINGS = 'setsettings'        // ADMIN
+}
+
+export enum EWordmasterMessageSubtype {
+    OVERVIEW = 'overview',
+    WORDS = 'words',
+    IMPORT = 'import',
+    EXPORT = 'export',
+    CALENDAR = 'calendar',
+    STATS = 'stats',
+    SETTINGS = 'settings'
+}
+
+export interface IWordmasterRequest extends IInstanceMessage {
+    msgtype: typeof WORDMASTER_REQUEST
+    command: EWordmasterCommand
+    accessKey: string                   // mandatory: without it the core drops the command silently
+    search?: string                     // LIST_WORDS
+    offset?: number                     // LIST_WORDS
+    limit?: number                      // LIST_WORDS
+    solutionsOnly?: boolean             // LIST_WORDS, EXPORT_WORDS
+    text?: string                       // IMPORT_WORDS
+    asSolutions?: boolean               // IMPORT_WORDS, SET_SOLUTION
+    word?: string                       // SET_SOLUTION, DELETE_WORD, PIN_DAY
+    date?: string                       // PIN_DAY
+    from?: string                       // GET_STATS
+    to?: string                         // GET_STATS
+    settings?: IWordmasterSettings      // SET_SETTINGS
+}
+
+export interface IWordmasterResponse extends IInstanceMessage {
+    msgtype: typeof WORDMASTER_RESPONSE
+    subtype: EWordmasterMessageSubtype
+    canAdmin?: boolean                  // to paint the buttons; the back checks it again on every command
+    words?: IWordmasterWord[]           // WORDS
+    total?: number                      // WORDS: the whole search
+    counts?: { words: number, solutions: number }   // OVERVIEW
+    today?: string                      // OVERVIEW, CALENDAR: today in the game's time zone
+    importResult?: IImportResult        // IMPORT
+    exportText?: string                 // EXPORT
+    calendar?: ICalendarDay[]           // CALENDAR
+    stats?: IDailyStats[]               // STATS: one element per day of the range, the days at zero included
+    settings?: IWordmasterSettings      // SETTINGS, OVERVIEW
+}
+
+// What an import did (RF15).
+export interface IImportResult {
+    received: number                    // non-empty lines
+    imported: number                    // new or updated
+    rejected: string[]                  // lines that are not a 5-letter word of the alphabet
+}
 
 export const DEFAULT_TIME_ZONE = 'Europe/Madrid'
 export const DEFAULT_PAGE_TITLE = 'Wordmaster'

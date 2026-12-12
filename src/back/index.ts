@@ -7,7 +7,11 @@ import {
 import { IChannelInstances } from '@kwirthmagnify/kwirth-common'
 import { IBackChannelObject, IChannel } from '@kwirthmagnify/kwirth-common-back'
 import { Request, Response, Router } from 'express'
-import { IWordmasterInstanceConfig, WORDMASTER_ROUTER_ALIAS, WORDMASTER_SCOPES } from '../common/WordmasterTypes'
+import {
+    EWordmasterScope, IWordmasterInstanceConfig, IWordmasterRequest, IWordmasterResponse, WORDMASTER_REQUEST, WORDMASTER_RESPONSE,
+    WORDMASTER_ROUTER_ALIAS, WORDMASTER_SCOPES, hasWordmasterScope
+} from '../common/WordmasterTypes'
+import { runCommand } from './Console'
 import { ensureSchemaOnce } from './db/Schema'
 import { buildDelegatingRouter, buildRouter, registerRouter } from './api/Router'
 
@@ -81,12 +85,45 @@ export class WordmasterChannel implements IChannel {
     endpointRequest = async (_endpoint: string, _req: Request, _res: Response): Promise<void> => {}
     websocketRequest = async (_ws: WebSocket): Promise<void> => {}
 
-    // The console's commands arrive in F4; until then there is nothing to command.
+    /*
+        The console's commands (F4). Authorization is the channel's, on every command: VIEW to read anything, ADMIN
+        to change anything (runCommand checks canAdmin again). A refusal or a failure reaches the admin as a warning.
+    */
     processCommand = async (webSocket: WebSocket, instanceMessage: IInstanceMessage): Promise<boolean> => {
-        if (!this.getInstance(webSocket, instanceMessage.instance)) {
+        const instance = this.getInstance(webSocket, instanceMessage.instance)
+        if (!instance) {
             this.sendSignal(webSocket, EInstanceMessageAction.NONE, EInstanceMessageFlow.RESPONSE, ESignalMessageLevel.ERROR, instanceMessage.instance, 'Instance not found')
+            return false
         }
-        return false
+        const request = instanceMessage as IWordmasterRequest
+        if (request.msgtype !== WORDMASTER_REQUEST) return false
+        const warn = (text: string): boolean => {
+            this.sendSignal(webSocket, EInstanceMessageAction.NONE, EInstanceMessageFlow.RESPONSE, ESignalMessageLevel.WARNING, request.instance, text)
+            return false
+        }
+        if (!hasWordmasterScope(instance.accessKey?.resources, EWordmasterScope.VIEW)) {
+            return warn(`You are not allowed to use Wordmaster's console (scope '${EWordmasterScope.VIEW}' needed)`)
+        }
+        const canAdmin = hasWordmasterScope(instance.accessKey?.resources, EWordmasterScope.ADMIN)
+        try {
+            const payload = await runCommand(request, canAdmin, instance.accessKey?.id ?? 'console')
+            const response: IWordmasterResponse = {
+                msgtype: WORDMASTER_RESPONSE,
+                channel: this.channelId,
+                action: EInstanceMessageAction.COMMAND,
+                flow: EInstanceMessageFlow.RESPONSE,
+                type: EInstanceMessageType.DATA,
+                instance: request.instance,
+                ...payload
+            }
+            webSocket.send(JSON.stringify(response))
+            return true
+        }
+        catch (err) {
+            const text = err instanceof Error ? err.message : String(err)
+            this.backChannelObject.logWarning?.(`[wordmaster] ${request.command} refused or failed: ${text}`)
+            return warn(text)
+        }
     }
 
     addObject = async (webSocket: WebSocket, instanceConfig: IInstanceConfig, _ns: string, _pod: string, _ctr: string): Promise<boolean> => {

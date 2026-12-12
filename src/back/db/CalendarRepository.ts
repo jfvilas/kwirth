@@ -42,6 +42,12 @@ export const drawDay = async (date: string): Promise<Omit<ICalendarDay, 'number'
     return getDay(date)
 }
 
+// The day a word is (or was, or will be) the word of, if any: D5, a word is never the day's twice.
+export const dayOfWord = async (word: string): Promise<string | undefined> => {
+    const row: { date: string } | undefined = await getDb()(TABLE_CALENDAR).select('date').where({ word }).first()
+    return row?.date
+}
+
 // The days stored between two dates, both included, oldest first.
 export const listDays = async (from: string, to: string): Promise<Omit<ICalendarDay, 'number'>[]> =>
     getDb()(TABLE_CALENDAR)
