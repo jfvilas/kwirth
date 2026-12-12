@@ -51,6 +51,7 @@ let typed = ''
 let busy = false
 let chosenRound: number | undefined         // WINDOW: the round the player opened
 let active = false
+let draft: { round: number, word: string } | undefined     // the word being proposed, not sent yet
 let heldUntil = 0                           // a finished row is turning: the room waits until then
 let held: IRoomView | undefined
 const board = el('div', 'board')
@@ -75,6 +76,7 @@ export const leaveParty = (): void => {
     if (clock) clearInterval(clock)
     clock = undefined
     typed = ''
+    draft = undefined
     busy = false
 }
 
@@ -344,8 +346,10 @@ const proposeForm = (round: IRoundView): HTMLElement => {
     head.appendChild(el('strong', undefined, `Your turn: a word of ${WORD_LENGTH} letters for the others`))
     head.appendChild(countdown(round.deadline))
     box.appendChild(head)
-    const input = textInput('', 'Your word', 'party-propose-word', 12)
+    // what the proposer is typing outlives a repaint: every change of the room draws the screen again
+    const input = textInput(draft?.round === round.number ? draft.word : '', 'Your word', 'party-propose-word', 12)
     input.autocapitalize = 'characters'
+    input.addEventListener('input', () => { draft = { round: round.number, word: input.value } })
     box.appendChild(input)
     const send = (): void => {
         const word = normalizeWord(input.value)
@@ -544,7 +548,14 @@ const paint = (reveal?: number): void => {
         default:
             content.append(...over(view))
     }
+    // a field with the focus keeps it (on a phone, losing it closes the keyboard)
+    const focused = document.activeElement instanceof HTMLInputElement && app.contains(document.activeElement) ? document.activeElement.dataset.testid : undefined
     app.replaceChildren(header(title), content)
+    if (focused) {
+        const again = app.querySelector<HTMLInputElement>(`input[data-testid="${focused}"]`)
+        again?.focus()
+        again?.setSelectionRange(again.value.length, again.value.length)
+    }
 }
 
 const update = (view: IRoomView, reveal?: number): void => {
@@ -559,6 +570,50 @@ const update = (view: IRoomView, reveal?: number): void => {
         stream = undefined
     }
     paint(reveal)
+}
+
+const STREAM_RETRY_MS = 3000
+const isLiveRoom = (view: IRoomView | undefined): boolean => view?.status === ERoomStatus.LOBBY || view?.status === ERoomStatus.PLAYING
+
+/*
+    The room, live (D25). Every connection starts with the whole room, so a reconnection is enough to catch up. The
+    browser retries a dropped stream by itself, but one it CLOSED (an error answer on the way back, a proxy) never
+    comes back: it is opened again here, while the room is on screen and not over.
+*/
+const openStream = (mySeat: { token: string, playerId: string }): void => {
+    if (!isLiveRoom(room)) return
+    stream = roomStream(mySeat.token, mySeat.playerId)
+    const mine = stream
+    mine.addEventListener('room', (e) => {
+        if (!active || seat !== mySeat) return
+        const view = JSON.parse((e as MessageEvent<string>).data) as IRoomView
+        if (Date.now() < heldUntil) held = view
+        else update(view)
+    })
+    mine.addEventListener('error', () => {
+        if (mine.readyState !== EventSource.CLOSED || stream !== mine) return
+        stream = undefined
+        setTimeout(() => { if (active && seat === mySeat && !stream) openStream(mySeat) }, STREAM_RETRY_MS)
+    })
+}
+
+/*
+    Mobile: the phone slept, or the page came back from the back/forward cache, showing what it had. The room is read
+    again, and its stream opened again if it died meanwhile.
+*/
+export const resyncRoom = (): void => {
+    if (!active || !seat) return
+    const mySeat = seat
+    partyCall<IRoomView>('GET', `/${mySeat.token}`, undefined, mySeat.playerId).then(reply => {
+        if (!active || seat !== mySeat || failed(reply)) return
+        if (Date.now() < heldUntil) held = reply
+        else update(reply)
+        if (!stream || stream.readyState === EventSource.CLOSED) {
+            stream?.close()
+            stream = undefined
+            openStream(mySeat)
+        }
+    }).catch(() => unreachable())
 }
 
 export const renderRoom = (frame: HTMLElement, frameHeader: THeader): void => {
@@ -588,15 +643,7 @@ export const renderRoom = (frame: HTMLElement, frameHeader: THeader): void => {
             return
         }
         update(reply)
-        if (reply.status === ERoomStatus.LOBBY || reply.status === ERoomStatus.PLAYING) {
-            stream = roomStream(mySeat.token, mySeat.playerId)
-            stream.addEventListener('room', (e) => {
-                if (!active || seat !== mySeat) return
-                const view = JSON.parse((e as MessageEvent<string>).data) as IRoomView
-                if (Date.now() < heldUntil) held = view
-                else update(view)
-            })
-        }
+        openStream(mySeat)
         clock = setInterval(tickCountdowns, 1000)
     }).catch(() => {
         if (active) app.replaceChildren(header('Room'), el('p', 'error', 'Wordmaster cannot be reached. Check your connection.'))

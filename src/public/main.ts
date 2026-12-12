@@ -4,7 +4,7 @@ import { getToday, isError, postGuess } from './Api'
 import { loadGame, loadStats, saveGame, saveStats, shareText, withFinishedGame } from './Player'
 import { ESpaScreen, IPlayerStats, IStoredGame } from './Types'
 import { FLIP_MS, FLIP_STEP_MS, REJECTION_TEXT, button, el, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
-import { leaveParty, renderParty, renderRoom, roomInUrl } from './Party'
+import { leaveParty, renderParty, renderRoom, resyncRoom, roomInUrl } from './Party'
 
 /*
     Wordmaster's public mobile SPA (F3). Vanilla TypeScript: it runs outside Kwirth (no React, no MUI from the core)
@@ -369,6 +369,32 @@ const render = (): void => {
 }
 
 window.addEventListener('hashchange', render)
+
+/*
+    Mobile: a phone that wakes up, or a page back from the back/forward cache, shows what it had. The game is drawn
+    again only when the day changed meanwhile (or there was no game to show), so that nothing typed is lost; a room
+    is read again.
+*/
+const wakeUp = async (): Promise<void> => {
+    switch (screenOf(window.location.hash)) {
+        case ESpaScreen.GAME: {
+            const shown = game?.number
+            try {
+                const today = await getToday()
+                if (isError(today) ? shown !== undefined : today.number !== shown) render()
+            }
+            catch {
+                // offline: what is on screen stays
+            }
+            break
+        }
+        case ESpaScreen.ROOM:
+            resyncRoom()
+            break
+    }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void wakeUp() })
+window.addEventListener('pageshow', (e: PageTransitionEvent) => { if (e.persisted) void wakeUp() })
 // F6: a shared room link (?room=<token>) opens the screen to join it, with the token already there (RF21).
 if (roomInUrl() && !window.location.hash) window.location.replace('#/party')
 render()
