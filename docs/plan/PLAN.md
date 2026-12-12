@@ -300,6 +300,13 @@ En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` par
 
 ## Estado
 
+**2026-12-12 — F3 y F4 hechas.** F4 validada por el usuario a mano (consola, menú ⋮ / hamburguesa en la
+`ChannelAppBar`, diálogo de Settings, Statistics por periodo, Swagger UI). **E2E de F4: 11/11 en verde**
+(`e2e/tests/01-console.spec.ts`; `cd e2e && node_modules/.bin/playwright test`, credenciales en `e2e/.creds.json`
+local). No destructivo: importa sus palabras sin sentido (`qxzw*`) como intentos válidos y las borra, no fija ningún
+día y devuelve el título leído. ⏳ Falta el e2e de F3 (el juego en la página pública): va con el de F6, que usa la
+misma página.
+
 **2026-12-12 — F0, F1 y F2 hechas** (48 tests en verde con `KWIRTH_SQL_PORT=5433 npm test`; cobertura: motor y
 días al 100 %, total 97 %).
 - F0: canal autónomo, router delegado con alias `wordmaster` (`/health`), build y watch con express y common-sql
