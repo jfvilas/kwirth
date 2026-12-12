@@ -117,6 +117,104 @@ Funciones puras (no son tipos, para que se vea el contrato): `normalizeWord(raw:
 Se **borran** los tipos de canal de pods que genera el scaffolder (`IWordmasterData.messages`, `IAsset`…). Los
 mensajes de canal de la consola (comandos y respuestas) son de F4 y se validarán en F4.
 
+## Tipos nuevos de F3–F4 (a validar ANTES de programar)
+
+**F3 — SPA móvil** (`src/public/Types.ts`; viven solo en el navegador, en `localStorage`, nunca viajan):
+
+```ts
+// Una partida, guardada por día: recargar la deja igual (RF6)
+export interface IStoredGame {
+    date: string
+    number: number
+    guesses: string[]               // solo los aceptados, normalizados
+    hints: EHint[][]                // [i] = pistas de guesses[i]
+    over: boolean
+    won: boolean
+    solution?: IRevealedWord        // cuando over
+}
+
+// Las estadísticas del jugador (RF7)
+export interface IPlayerStats {
+    played: number
+    won: number
+    currentStreak: number
+    maxStreak: number
+    distribution: number[]          // [i] = ganadas en i+1 intentos
+    lastFinishedDate?: string       // para no contar dos veces el mismo día
+    lastWonDate?: string            // la racha sigue si el día anterior se ganó
+}
+
+// Pantallas de la SPA (router por hash, para que el modo party de F6 añada las suyas)
+export enum ESpaScreen { LANDING = 'landing', GAME = 'game', STATS = 'stats', HELP = 'help' }
+```
+
+**F4 — consola de admin** (`src/common/WordmasterTypes.ts`, mensajes del canal por websocket, como IRIA Demo):
+
+```ts
+export const WORDMASTER_REQUEST = 'wordmastermessage'
+export const WORDMASTER_RESPONSE = 'wordmastermessageresponse'
+
+export enum EWordmasterCommand {
+    OVERVIEW = 'overview',              // VIEW: recuentos, URLs, canAdmin
+    LIST_WORDS = 'listwords',           // VIEW: búsqueda paginada
+    IMPORT_WORDS = 'importwords',       // ADMIN: texto, una palabra por línea, como soluciones o como intentos válidos
+    SET_SOLUTION = 'setsolution',       // ADMIN: marcar o desmarcar una palabra como solución
+    DELETE_WORD = 'deleteword',         // ADMIN: no si ya es o va a ser la palabra de algún día
+    EXPORT_WORDS = 'exportwords',       // VIEW: texto para descargar
+    GET_CALENDAR = 'getcalendar',       // VIEW: pasados y próximos 30 días
+    PIN_DAY = 'pinday',                 // ADMIN: fijar la palabra de un día futuro (debe ser solución)
+    GET_STATS = 'getstats',             // VIEW: contadores por día en un rango
+    GET_SETTINGS = 'getsettings',       // VIEW
+    SET_SETTINGS = 'setsettings'        // ADMIN
+}
+
+export enum EWordmasterMessageSubtype {
+    OVERVIEW = 'overview', WORDS = 'words', IMPORT = 'import', EXPORT = 'export',
+    CALENDAR = 'calendar', STATS = 'stats', SETTINGS = 'settings'
+}
+
+export interface IWordmasterRequest extends IInstanceMessage {
+    msgtype: typeof WORDMASTER_REQUEST
+    command: EWordmasterCommand
+    accessKey: string
+    search?: string                     // LIST_WORDS
+    offset?: number                     // LIST_WORDS
+    limit?: number                      // LIST_WORDS
+    solutionsOnly?: boolean             // LIST_WORDS, EXPORT_WORDS
+    text?: string                       // IMPORT_WORDS
+    asSolutions?: boolean               // IMPORT_WORDS, SET_SOLUTION
+    word?: string                       // SET_SOLUTION, DELETE_WORD, PIN_DAY
+    date?: string                       // PIN_DAY
+    from?: string                       // GET_STATS
+    to?: string                         // GET_STATS
+    settings?: IWordmasterSettings      // SET_SETTINGS
+}
+
+export interface IWordmasterResponse extends IInstanceMessage {
+    msgtype: typeof WORDMASTER_RESPONSE
+    subtype: EWordmasterMessageSubtype
+    canAdmin?: boolean                  // para pintar los botones; el back lo comprueba en cada comando
+    words?: IWordmasterWord[]           // WORDS
+    total?: number                      // WORDS: total de la búsqueda
+    counts?: { words: number, solutions: number }   // OVERVIEW
+    today?: string                      // OVERVIEW, CALENDAR: hoy en la zona del juego
+    importResult?: IImportResult        // IMPORT
+    exportText?: string                 // EXPORT
+    calendar?: ICalendarDay[]           // CALENDAR
+    stats?: IDailyStats[]               // STATS: un elemento por día del rango, también los días a cero
+    settings?: IWordmasterSettings      // SETTINGS, OVERVIEW
+}
+
+// Resultado de una importación (RF15)
+export interface IImportResult {
+    received: number                    // líneas no vacías
+    imported: number                    // nuevas o actualizadas
+    rejected: string[]                  // líneas que no son una palabra de 5 letras del alfabeto
+}
+```
+
+En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` para las pestañas.
+
 ## Fases
 
 ### F0 — Esqueleto que arranca

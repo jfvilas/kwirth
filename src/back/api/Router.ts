@@ -2,7 +2,8 @@ import express, { NextFunction, Request, Response, Router } from 'express'
 import { API_V1, EApiError, IApiErrorBody } from '../../common/WordmasterTypes'
 import { answerGuess, answerSolution, answerToday, currentSettings } from './Answers'
 import { openApiFor } from './OpenApi'
-import { createRateLimiter } from './RateLimit'
+import { clientOf, createRateLimiter } from './RateLimit'
+import { addSpaRoutes } from '../spa/Page'
 
 /*
     The public side of Wordmaster (PRD D7), under <root>/channel/wordmaster with NO Kwirth authentication: the core
@@ -61,7 +62,7 @@ export const buildRouter = (log: (text: string) => void, version: string): Route
         catch {
             // No settings (no database): the answers say NOT_READY themselves; the limit keeps its last value.
         }
-        if (!allowed(req.ip ?? 'unknown')) {
+        if (!allowed(clientOf(req.headers['x-forwarded-for'], req.socket.remoteAddress))) {
             res.status(429).json(errorBody(EApiError.RATE_LIMITED, 'Too many requests: wait a minute'))
             return
         }
@@ -94,5 +95,7 @@ export const buildRouter = (log: (text: string) => void, version: string): Route
     })
 
     router.use(API_V1, api)
+    // The public mobile SPA (F3): the page, its script, its styles and the landing artwork.
+    addSpaRoutes(router, version, log)
     return router
 }

@@ -2,6 +2,7 @@ import esbuild from 'esbuild'
 import { execFileSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
+import { spaAssetsPlugin, spaBuildOptions } from './spa.mjs'
 
 const kwirthGlobalsPlugin = {
     name: 'kwirth-globals',
@@ -100,6 +101,10 @@ await esbuild.build({
 })
 console.log('Built dist/front.js')
 
+// The public SPA first: the back embeds it (spa.mjs).
+await esbuild.build(spaBuildOptions)
+console.log('Built build/spa')
+
 await esbuild.build({
     entryPoints: ['src/back/index.ts'],
     bundle: true,
@@ -107,11 +112,11 @@ await esbuild.build({
     platform: 'node',
     target: 'node20',
     outfile: 'dist/back.js',
-    plugins: [kwirthBackGlobalsPlugin],
+    plugins: [kwirthBackGlobalsPlugin, spaAssetsPlugin],
     define: { __WORDMASTER_VERSION__: JSON.stringify(pkgVersion) },
     // ⛔ express is NOT external: external wins over the plugins, and its require would skip the mapping above.
     external: ['knex', 'pg'],
-    loader: { '.ts': 'ts' },
+    loader: { '.ts': 'ts', '.svg': 'text' },
     minify: false,
 })
 console.log('Built dist/back.js')

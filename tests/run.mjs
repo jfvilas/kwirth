@@ -11,6 +11,7 @@ import esbuild from 'esbuild'
 import { readdirSync, mkdirSync, rmSync } from 'fs'
 import { execFileSync } from 'child_process'
 import path from 'path'
+import { spaAssetsPlugin, spaBuildOptions } from '../spa.mjs'
 
 const TEST_DIR = 'tests'
 const OUT_DIR = 'tests/.out'
@@ -27,6 +28,9 @@ if (entries.length === 0) {
 
 rmSync(OUT_DIR, { recursive: true, force: true })
 mkdirSync(OUT_DIR, { recursive: true })
+
+// The router embeds the SPA: it is built first, as build.mjs does.
+await esbuild.build(spaBuildOptions)
 
 await esbuild.build({
     entryPoints: entries,
@@ -47,7 +51,8 @@ await esbuild.build({
     define: { __WORDMASTER_VERSION__: JSON.stringify('test') },
     // COVERAGE=1 → no tree-shaking: a function no test imports must stay in the bundle to count as uncovered
     treeShaking: !process.env.COVERAGE,
-    loader: { '.ts': 'ts' },
+    plugins: [spaAssetsPlugin],
+    loader: { '.ts': 'ts', '.svg': 'text' },
 })
 
 const bundled = readdirSync(OUT_DIR, { recursive: true }).map(String).filter(f => f.endsWith('.mjs')).map(f => path.join(OUT_DIR, f))

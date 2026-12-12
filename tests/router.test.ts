@@ -94,6 +94,61 @@ test('rate limit: past the limit of the settings, 429 (RF14)', async () => {
     }
 })
 
+test('page: the SPA, which no other site may frame (D16)', async () => {
+    const res = await fetch(`${base}/`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type') ?? '', /text\/html/)
+    assert.equal(res.headers.get('x-frame-options'), 'DENY')
+    assert.match(res.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+    const html = await res.text()
+    assert.match(html, /<script src="app\.js\?v=/)
+    assert.match(html, /<title>Wordmaster<\/title>/)
+    assert.equal(/duque/i.test(html), false)
+})
+
+test('page: without its trailing slash, redirected to it (relative URLs)', async () => {
+    const res = await fetch(base, { redirect: 'manual' })
+    assert.equal(res.status, 301)
+    assert.equal(res.headers.get('location'), `/channel/${WORDMASTER_ROUTER_ALIAS}/`)
+})
+
+test('page: the title is the settings\' one, escaped', async () => {
+    const settings = await getSettings()
+    await saveSettings({ ...settings, pageTitle: 'Palabra <del> día' }, 'test')
+    forgetSettings()
+    try {
+        assert.match(await (await fetch(`${base}/`)).text(), /<title>Palabra &lt;del&gt; día<\/title>/)
+    }
+    finally {
+        await saveSettings(settings, 'test')
+        forgetSettings()
+    }
+})
+
+test('page: the script, the styles and the artwork, with their types', async () => {
+    for (const [file, type] of [['app.js', 'application/javascript'], ['app.css', 'text/css'], ['landing.svg', 'image/svg+xml'], ['favicon.svg', 'image/svg+xml']]) {
+        const res = await fetch(`${base}/${file}`)
+        assert.equal(res.status, 200, file)
+        assert.ok((res.headers.get('content-type') ?? '').startsWith(type), file)
+        assert.ok((await res.text()).length > 100, file)
+    }
+})
+
+test('page: switched off, 503 (RF18)', async () => {
+    const settings = await getSettings()
+    await saveSettings({ ...settings, publicEnabled: false }, 'test')
+    forgetSettings()
+    try {
+        const res = await fetch(`${base}/`)
+        assert.equal(res.status, 503)
+        assert.match(await res.text(), /switched off/)
+    }
+    finally {
+        await saveSettings(settings, 'test')
+        forgetSettings()
+    }
+})
+
 test('hot reload: the mounted router serves the latest registered one', async () => {
     registerRouter(buildRouter(() => {}, '10.0.0'))
     assert.deepEqual(await (await fetch(`${base}/health`)).json(), { ok: true, version: '10.0.0' })

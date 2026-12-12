@@ -1,6 +1,7 @@
 import esbuild from 'esbuild'
 import fs from 'fs'
 import path from 'path'
+import { spaAssetsPlugin, spaBuildOptions } from './spa.mjs'
 
 const kwirthGlobalsPlugin = {
     name: 'kwirth-globals',
@@ -94,14 +95,19 @@ const backCtx = await esbuild.context({
     platform: 'node',
     target: 'node20',
     outfile: 'dist/back.js',
-    plugins: [kwirthBackGlobalsPlugin],
+    plugins: [kwirthBackGlobalsPlugin, spaAssetsPlugin],
     define: { __WORDMASTER_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync('package.json', 'utf-8')).version) },
     // ⛔ express is NOT external: external wins over the plugins, and its require would skip the mapping above.
     external: ['knex', 'pg'],
-    loader: { '.ts': 'ts' },
+    loader: { '.ts': 'ts', '.svg': 'text' },
     minify: false,
 })
 
+// The SPA is built once before the back starts watching (the back embeds it), then watched on its own: each
+// rebuild rewrites build/spa/, which the back watches through spaAssetsPlugin's watchFiles.
+const spaCtx = await esbuild.context(spaBuildOptions)
+await spaCtx.rebuild()
+await spaCtx.watch()
 await frontCtx.watch()
 await backCtx.watch()
 

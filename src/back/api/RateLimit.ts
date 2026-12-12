@@ -3,6 +3,18 @@
     exact meter: each Kwirth replica counts on its own, and a restart forgets.
 */
 
+/*
+    Who the client is. Behind an ingress or a tunnel the connection comes from the proxy, so the address of the
+    socket would put every player in one window. The RIGHTMOST X-Forwarded-For entry is the one the nearest proxy
+    added (the client cannot forge it; the entries to its left are the client's word); without the header, the
+    socket's address.
+*/
+export const clientOf = (forwardedFor: string | string[] | undefined, socketAddress: string | undefined): string => {
+    const header = Array.isArray(forwardedFor) ? forwardedFor.join(',') : forwardedFor
+    const last = header?.split(',').map(s => s.trim()).filter(Boolean).pop()
+    return last || socketAddress || 'unknown'
+}
+
 const WINDOW_MS = 60_000
 // Forgotten clients are swept once in a while, so that the map does not grow with every IP that ever came.
 const SWEEP_EVERY = 1000

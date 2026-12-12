@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { IContentProps, ChannelNotStarted } from '@kwirthmagnify/kwirth-common-front'
 import { Box, Typography } from '@mui/material'
-import { Spellcheck } from '@mui/icons-material'
+import { WordmasterTile } from './icons'
 import { IWordmasterData } from './WordmasterData'
 
 export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentProps) => {
@@ -23,7 +23,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     if (!data?.started) {
         return (
             <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', height: `calc(100vh - ${containerTop}px - 8px)`, px: 4 }}>
-                <ChannelNotStarted icon={<Spellcheck color='primary' />} name='Wordmaster' hint='Wordmaster not started. Start the channel to see its data.' channelObject={props.channelObject} />
+                <ChannelNotStarted icon={<WordmasterTile color='primary' />} name='Wordmaster' hint='Wordmaster not started. Start the channel to see its data.' channelObject={props.channelObject} />
             </Box>
         )
     }
@@ -31,7 +31,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     return (
         <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', height: `calc(100vh - ${containerTop}px - 8px)`, p: 2, gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Spellcheck color='primary' />
+                <WordmasterTile color='primary' />
                 <Typography variant='h6'>Wordmaster</Typography>
             </Box>
             {/* The console (dictionary, calendar, statistics, settings) arrives in F4. */}

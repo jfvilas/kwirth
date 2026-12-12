@@ -1,10 +1,10 @@
 import React from 'react'
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material'
-import { Spellcheck } from '@mui/icons-material'
+import { WordmasterTile } from './icons'
 import { ISetupProps } from '@kwirthmagnify/kwirth-common-front'
 import { WordmasterConfig, WordmasterInstanceConfig } from './WordmasterConfig'
 
-const WordmasterIcon = <Spellcheck />
+const WordmasterIcon = <WordmasterTile />
 
 const WordmasterSetup: React.FC<ISetupProps> = (props: ISetupProps) => {
     const instanceConfig: WordmasterInstanceConfig = props.setupConfig?.channelInstanceConfig || new WordmasterInstanceConfig()
