@@ -215,7 +215,7 @@ export interface IImportResult {
 
 En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` para las pestañas.
 
-## Tipos nuevos de F5 — ⏳ PENDIENTES DE VALIDAR (programados sin validar por orden expresa del usuario: «no te pares»)
+## Tipos nuevos de F5 — ✅ VALIDADOS (2026-12-12; programados antes por orden expresa del usuario: «no te pares»)
 
 En `src/common/WordmasterTypes.ts`:
 
@@ -249,7 +249,7 @@ una página) y `IDleCheckerOptions { urlOf, fetch, intervalMs }` + `TFetch` (iny
 herramienta (`src/tools/Hunspell.ts`): `IAffixRule`, `IAffix`, `TAffixes`, `IDicEntry`.
 Columnas nuevas en `wordmaster_words`: `dle_status` (default `'pending'`, indexada) y `dle_checked_at`.
 
-## Tipos nuevos de F6 — ⏳ PENDIENTES DE VALIDAR (programados sin validar por orden expresa del usuario)
+## Tipos nuevos de F6 — ✅ VALIDADOS (2026-12-12; programados antes por orden expresa del usuario)
 
 En `src/common/WordmasterTypes.ts` (compartidos back / SPA / consola):
 
@@ -370,7 +370,7 @@ Consola: `EWordmasterTab.ROOMS = 'rooms'`.
 ## Estado
 
 **2026-12-12 — F7 preparada y PARADA EN EL GATE (no publicado nada).** Me pediste seguir con F7 sin pararme, pero
-publicar en npm y subir al repo público no se deshace, y antes hay cosas tuyas sin validar (tipos de F5 y F6, P5,
+publicar en npm y subir al repo público no se deshace, y antes hay cosas tuyas sin validar (P4, P5,
 P6 y las decisiones de F6). Hecho: README completo (qué es, requisitos, consola, ajustes, DLE, party, API con
 `curl`, licencias), descripción del paquete, licencia MIT en `package.json`, y el build copia `README.md` y
 `assets/rla-es/` a `dist/`. Sin guía aparte en `docs/`: el README es la guía (evito dos textos que diverjan).
