@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { AppBar, Box, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Button, List, ListItemButton, ListItemText, Stack, Toolbar, Typography } from '@mui/material'
-import { ChannelNotStarted, IContentProps, HelpButton as _HelpButton, pluginDocsUrl as _pluginDocsUrl } from '@kwirthmagnify/kwirth-common-front'
+import { Box, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Button, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material'
+import { ChannelAppBar, ChannelNotStarted,IContentProps, HelpButton as _HelpButton, pluginDocsUrl as _pluginDocsUrl } from '@kwirthmagnify/kwirth-common-front'
 import { IWebampData } from './WebampData'
 import { WebampIcon } from './WebampSetup'
 import { IWebampStream } from '../common/WebampTypes'
@@ -92,9 +92,6 @@ export const WebampTabContent: React.FC<IContentProps> = (props: IContentProps) 
         return () => { webampData.machine?.detach() }
     }, [webampData, webampData.machine, hud.started])
 
-    // Set by the core: the channel at fullscreen, without the tab bar.
-    const isFullscreen = (props.channelObject as unknown as { isFullscreen?: boolean }).isFullscreen === true
-
     const handlePick = (stream: IWebampStream) => {
         webampData.machine?.sendSelectedTrack({ url: stream.url, defaultName: stream.name })
         setPickerOpen(false)
@@ -114,24 +111,8 @@ export const WebampTabContent: React.FC<IContentProps> = (props: IContentProps) 
 
     return (
         <>
-        {/*
-            At fullscreen the tab bar disappears, and with it the only thing that said what
-            this is and which cluster it is connected to. This bar brings it back: the plugin's
-            icon, the channel and the cluster.
-        */}
-        {isFullscreen && (
-            <AppBar position='sticky' color='default' elevation={1} sx={{ zIndex: 1300 }}>
-                <Toolbar sx={{ gap: 1.5 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center' }}>{WebampIcon}</Box>
-                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-                        <Typography variant='h6' sx={{ fontWeight: 700 }}>Webamp</Typography>
-                        {props.channelObject.clusterName && <Typography variant='subtitle1' sx={{ fontWeight: 600, color: 'text.secondary' }}>· {props.channelObject.clusterName}</Typography>}
-                    </Box>
-                    <Box sx={{ flex: 1 }} />
-                    {props.channelObject.clusterUrl && <Typography variant='caption' color='text.secondary'>{props.channelObject.clusterUrl}</Typography>}
-                </Toolbar>
-            </AppBar>
-        )}
+        {/* At fullscreen, the common bar (common-front ChannelAppBar): icon, name, cluster. Nothing outside fullscreen. */}
+        <ChannelAppBar channelObject={props.channelObject} icon={WebampIcon} name='Webamp' />
         <Box
             ref={containerRef}
             sx={{
