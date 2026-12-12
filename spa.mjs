@@ -16,7 +16,9 @@ export const spaBuildOptions = {
     format: 'iife',
     outdir: SPA_OUT,
     outbase: 'src/public',
-    target: ['es2019', 'safari13'],
+    // es2019 covers every phone browser of the last years. ⛔ Not 'safari13' on top: esbuild then refuses to emit
+    // destructuring at all ("not supported yet"), and the whole build fails.
+    target: 'es2019',
     minify: true,
     loader: { '.ts': 'ts' },
 }

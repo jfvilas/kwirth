@@ -95,6 +95,195 @@ button {
 
 .links { display: flex; gap: 12px; }
 
+/* ── Header ──────────────────────────────────────────────────────────────────────────────── */
+
+.bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--tile-border);
+}
+
+.bar h1 {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 1.15rem;
+    letter-spacing: 0.05em;
+}
+
+.bar-actions { display: flex; gap: 4px; }
+
+.icon-button {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: transparent;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--text-dim);
+}
+
+/* ── Game ────────────────────────────────────────────────────────────────────────────────── */
+
+.game {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 0;
+    padding: 12px 0 8px;
+    gap: 12px;
+}
+
+.board {
+    display: grid;
+    grid-template-rows: repeat(6, 1fr);
+    gap: 6px;
+    width: min(100%, 340px, calc((100dvh - 330px) * 5 / 6));
+    margin: 0 auto;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+}
+
+.tile {
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--tile-border);
+    border-radius: 8px;
+    font-family: var(--font);
+    font-size: clamp(1.3rem, 7vw, 2rem);
+    text-transform: uppercase;
+    user-select: none;
+}
+
+.tile.filled { border-color: var(--absent-top); }
+.tile.active { border-color: var(--tile-active); }
+
+.tile.correct, .tile.present, .tile.absent {
+    border-color: transparent;
+    box-shadow: 0 3px 5px rgba(0, 0, 0, 0.4);
+}
+
+.tile.correct { background: linear-gradient(var(--correct-top), var(--correct-bottom)); }
+.tile.present { background: linear-gradient(var(--present-top), var(--present-bottom)); color: var(--present-text); }
+.tile.absent { background: linear-gradient(var(--absent-top), var(--absent-bottom)); }
+
+/* The row turns letter after letter (main.ts sets each tile's delay); its colour shows at half-turn. */
+.tile.reveal { animation: flip 300ms ease-in both; }
+
+@keyframes flip {
+    0% { transform: rotateX(0); background: transparent; color: var(--text); border-color: var(--absent-top); }
+    49% { transform: rotateX(90deg); background: transparent; color: var(--text); border-color: var(--absent-top); }
+    50% { transform: rotateX(90deg); }
+    100% { transform: rotateX(0); }
+}
+
+.row.shake { animation: shake 400ms; }
+
+@keyframes shake {
+    10%, 90% { transform: translateX(-2px); }
+    20%, 80% { transform: translateX(4px); }
+    30%, 50%, 70% { transform: translateX(-6px); }
+    40%, 60% { transform: translateX(6px); }
+}
+
+.row.example { max-width: 260px; margin: 8px 0; }
+
+/* ── Keyboard ────────────────────────────────────────────────────────────────────────────── */
+
+.keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 100%;
+    user-select: none;
+}
+
+.key-row {
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+}
+
+.key {
+    flex: 1;
+    max-width: 48px;
+    height: 54px;
+    border-radius: 6px;
+    background: var(--key);
+    font-weight: 700;
+    font-size: 1.05rem;
+}
+
+.key.wide { flex: 1.5; max-width: 66px; font-size: 1.2rem; }
+.key.correct { background: linear-gradient(var(--correct-top), var(--correct-bottom)); }
+.key.present { background: linear-gradient(var(--present-top), var(--present-bottom)); color: var(--present-text); }
+.key.absent { background: var(--key-used); color: var(--text-dim); }
+
+/* ── End of the game ─────────────────────────────────────────────────────────────────────── */
+
+.sheet {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(8, 12, 24, 0.7);
+    z-index: 5;
+}
+
+.sheet-panel {
+    width: min(100%, 520px);
+    max-height: 92dvh;
+    overflow: auto;
+    padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background: var(--bg-top);
+    text-align: center;
+    animation: rise 250ms ease-out;
+}
+
+@keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+
+.sheet-panel h2 { font-family: var(--font); margin: 4px 0 12px; }
+.solution-label { margin: 0; color: var(--text-dim); }
+.solution { margin: 4px 0; font-family: var(--font); font-size: 2rem; letter-spacing: 0.12em; color: var(--present-top); }
+.rae { display: inline-block; margin-bottom: 12px; color: var(--tile-active); }
+
+/* ── Statistics and pages ────────────────────────────────────────────────────────────────── */
+
+.page { width: 100%; padding: 8px 4px 24px; line-height: 1.5; }
+.page h2 { font-family: var(--font); }
+
+.stats { width: 100%; text-align: left; }
+.stats h2 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+
+.stats-numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+.stat strong { display: block; font-family: var(--font); font-size: 1.8rem; }
+.stat span { font-size: 0.75rem; color: var(--text-dim); }
+
+.dist-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.dist-label { width: 1em; text-align: center; }
+.dist-bar {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--absent-bottom);
+    text-align: right;
+    font-weight: 700;
+}
+.dist-bar.current { background: linear-gradient(var(--correct-top), var(--correct-bottom)); }
+
+.message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 16px; }
+
 /* ── Messages ────────────────────────────────────────────────────────────────────────────── */
 
 .toast {
