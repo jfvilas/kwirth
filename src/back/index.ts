@@ -11,7 +11,9 @@ import {
     EWordmasterScope, IWordmasterInstanceConfig, IWordmasterRequest, IWordmasterResponse, WORDMASTER_REQUEST, WORDMASTER_RESPONSE,
     WORDMASTER_ROUTER_ALIAS, WORDMASTER_SCOPES, hasWordmasterScope
 } from '../common/WordmasterTypes'
-import { runCommand } from './Console'
+import { applyDleSetting, runCommand } from './Console'
+import { replaceDleChecker } from './dictionary/Dle'
+import { getSettings } from './db/SettingsRepository'
 import { ensureSchemaOnce } from './db/Schema'
 import { buildDelegatingRouter, buildRouter, registerRouter } from './api/Router'
 
@@ -46,6 +48,7 @@ export class WordmasterChannel implements IChannel {
         this.clusterInfo = clusterInfo
         this.backChannelObject = backChannelObject
         registerRouter(buildRouter(this.logWarning, __WORDMASTER_VERSION__))
+        replaceDleChecker()
     }
 
     private logWarning = (text: string): void => { this.backChannelObject.logWarning?.(text) }
@@ -75,6 +78,8 @@ export class WordmasterChannel implements IChannel {
     startChannel = async (): Promise<void> => {
         try {
             await ensureSchemaOnce()
+            // F5: the DLE check goes on where it was, with this code (a hot reload replaced the old checker).
+            applyDleSetting(await getSettings())
         }
         catch (err) {
             this.backChannelObject.logWarning?.(`[wordmaster] the database is not reachable yet: ${err}`)

@@ -8,7 +8,9 @@ import { drawDay } from '../src/back/db/CalendarRepository'
 import { recordFinished, recordStarted } from '../src/back/db/StatsRepository'
 import { parseWordList, runCommand } from '../src/back/Console'
 import { addDays, todayIn } from '../src/common/Days'
-import { EWordmasterCommand, EWordmasterMessageSubtype, EWordmasterScope, IWordmasterRequest, WORDMASTER_REQUEST, hasWordmasterScope } from '../src/common/WordmasterTypes'
+import { getDleChecker } from '../src/back/dictionary/Dle'
+import { setDleStatus } from '../src/back/db/WordRepository'
+import { EDleStatus, EWordmasterCommand, EWordmasterMessageSubtype, EWordmasterScope, IWordmasterRequest, WORDMASTER_REQUEST, hasWordmasterScope } from '../src/common/WordmasterTypes'
 
 /*
     F4: the console's commands against a throwaway Postgres (RF15–RF19). On Linux: KWIRTH_SQL_PORT=5433 npm test.
@@ -33,11 +35,22 @@ const req = (command: EWordmasterCommand, extra: Partial<IWordmasterRequest> = {
 const admin = (command: EWordmasterCommand, extra: Partial<IWordmasterRequest> = {}) => runCommand(req(command, extra), true, 'tester', NOW)
 const viewer = (command: EWordmasterCommand, extra: Partial<IWordmasterRequest> = {}) => runCommand(req(command, extra), false, 'viewer', NOW)
 
+// The DLE checker that saving the settings or loading RLA-ES starts never asks the real DLE: a fake that answers
+// every word as found, slowly enough that the tests see it running.
+const dleAsked: string[] = []
 before(async () => {
+    getDleChecker().configure({
+        urlOf: (display) => `http://dle.test/${display}`,
+        fetch: async (url) => { dleAsked.push(url); return { status: 200, text: async () => '<header class="f">ok</header>' } },
+        intervalMs: 60000
+    })
     await ensureSchemaOnce()
     today = todayIn((await getSettings(NOW)).timeZone, NOW)
 })
-after(async () => { await pg.cleanup() })
+after(async () => {
+    getDleChecker().stop()
+    await pg.cleanup()
+})
 
 test('scopes: the ladder, with Kwirth\'s admin on top', () => {
     // resources: scopes:namespaces:groups:pods:containers, ';' between resources
@@ -95,7 +108,7 @@ test('list: paged, alphabetical, searched by a piece of the normalized word', as
     const next = await viewer(EWordmasterCommand.LIST_WORDS, { limit: 3, offset: 3 })
     assert.deepEqual(next.words?.map(w => w.word), ['DUQUE', 'LAPIZ', 'NIÑOS'])
     const search = await viewer(EWordmasterCommand.LIST_WORDS, { search: 'lá' })
-    assert.deepEqual(search.words, [{ word: 'LAPIZ', display: 'lápiz', isSolution: true }])
+    assert.deepEqual(search.words, [{ word: 'LAPIZ', display: 'lápiz', isSolution: true, dleStatus: EDleStatus.PENDING }])
     const solutions = await viewer(EWordmasterCommand.LIST_WORDS, { solutionsOnly: true })
     assert.equal(solutions.total, 4)
     assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: '%' })).total, 0)
@@ -162,6 +175,41 @@ test('settings: validated, saved, and seen by the next read', async () => {
     const saved = await admin(EWordmasterCommand.SET_SETTINGS, { settings: { ...settings, pageTitle: '  La palabra  ', rateLimitPerMinute: 120 } })
     assert.equal(saved.settings?.pageTitle, 'La palabra')
     assert.equal((await viewer(EWordmasterCommand.GET_SETTINGS)).settings?.rateLimitPerMinute, 120)
+})
+
+test('DLE: a day is never pinned to a word the DLE denies; the checker state is reported', async () => {
+    await setDleStatus('DUQUE', EDleStatus.MISSING)
+    await assert.rejects(admin(EWordmasterCommand.PIN_DAY, { date: addDays(today, 5), word: 'duque' }), /not in the DLE/)
+    const state = (await viewer(EWordmasterCommand.GET_DLE)).dle
+    assert.equal(state?.counts[EDleStatus.MISSING], 1)
+    await assert.rejects(viewer(EWordmasterCommand.CHECK_DLE), /not allowed/)
+    await setDleStatus('ARBOL', EDleStatus.UNKNOWN)
+    const checked = await admin(EWordmasterCommand.CHECK_DLE)
+    assert.equal(checked.subtype, EWordmasterMessageSubtype.DLE)
+    assert.equal(checked.dle?.counts[EDleStatus.UNKNOWN], 0)
+    assert.equal(checked.dle?.running, true)
+    getDleChecker().stop()
+    const settings = (await viewer(EWordmasterCommand.GET_SETTINGS)).settings
+    assert.ok(settings)
+    await admin(EWordmasterCommand.SET_SETTINGS, { settings: { ...settings, dleCheckEnabled: false } })
+    assert.equal(getDleChecker().running, false)
+    await assert.rejects(admin(EWordmasterCommand.CHECK_DLE), /switched off/)
+    await admin(EWordmasterCommand.SET_SETTINGS, { settings: { ...settings, dleCheckEnabled: true } })
+    getDleChecker().stop()
+    assert.ok(dleAsked.every(url => url.startsWith('http://dle.test/')))
+})
+
+test('RLA-ES: the bundled lists load as solutions and guesses', async () => {
+    await assert.rejects(viewer(EWordmasterCommand.LOAD_RLA_ES), /not allowed/)
+    const loaded = await admin(EWordmasterCommand.LOAD_RLA_ES)
+    getDleChecker().stop()
+    assert.equal(loaded.subtype, EWordmasterMessageSubtype.IMPORT)
+    assert.deepEqual(loaded.importResult?.rejected, [])
+    assert.ok((loaded.counts?.solutions ?? 0) > 2500, `solutions: ${loaded.counts?.solutions}`)
+    assert.ok((loaded.counts?.words ?? 0) > 8000, `words: ${loaded.counts?.words}`)
+    // a base form is a solution, its plural only a guess
+    assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'campo' })).words?.find(w => w.word === 'CAMPO')?.isSolution, true)
+    assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'gatos' })).words?.find(w => w.word === 'GATOS')?.isSolution, false)
 })
 
 test('an unknown command is refused', async () => {

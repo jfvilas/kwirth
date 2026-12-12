@@ -1,4 +1,4 @@
-import { IWordmasterWord } from '../../common/WordmasterTypes'
+import { EDleStatus, IWordmasterWord } from '../../common/WordmasterTypes'
 import { getDb } from './Connection'
 import { TABLE_WORDS } from './Schema'
 
@@ -9,6 +9,9 @@ import { TABLE_WORDS } from './Schema'
 
 // Postgres caps bound parameters per statement; three per row keeps a chunk far below it.
 const CHUNK = 1000
+
+// A stored word as IWordmasterWord.
+const WORD_COLUMNS = { word: 'word', display: 'display', isSolution: 'is_solution', dleStatus: 'dle_status' }
 
 // Adds or updates words. A word already there keeps the solution mark it had unless the new one says it is a
 // solution: loading the "valid guesses" list after the "solutions" one must not demote them.
@@ -36,7 +39,7 @@ export const knownWords = async (words: string[]): Promise<Set<string>> => {
 }
 
 export const getWord = async (word: string): Promise<IWordmasterWord | undefined> =>
-    getDb()(TABLE_WORDS).select('word', 'display', { isSolution: 'is_solution' }).where({ word }).first()
+    getDb()(TABLE_WORDS).select(WORD_COLUMNS).where({ word }).first()
 
 // RF15: a page of the dictionary, alphabetical, filtered by a piece of the (normalized) word.
 export const listWords = async (search: string, offset: number, limit: number, solutionsOnly: boolean): Promise<{ words: IWordmasterWord[], total: number }> => {
@@ -48,7 +51,7 @@ export const listWords = async (search: string, offset: number, limit: number, s
     }
     const row: { total?: string | number } | undefined = await filtered().count({ total: '*' }).first()
     const words: IWordmasterWord[] = await filtered()
-        .select('word', 'display', { isSolution: 'is_solution' })
+        .select(WORD_COLUMNS)
         .orderBy('word')
         .offset(offset)
         .limit(limit)
@@ -76,3 +79,31 @@ export const countWords = async (): Promise<{ words: number, solutions: number }
         .first()
     return { words: Number(row?.words ?? 0), solutions: Number(row?.solutions ?? 0) }
 }
+
+// ── F5: the DLE check of the solutions ──────────────────────────────────────────────────────────────
+
+// How many solutions are in each state (every state present, at zero if none).
+export const dleCounts = async (): Promise<Record<EDleStatus, number>> => {
+    const rows: { status: string, n: string | number }[] = await getDb()(TABLE_WORDS)
+        .select({ status: 'dle_status' })
+        .count({ n: '*' })
+        .where('is_solution', true)
+        .groupBy('dle_status')
+    const counts: Record<EDleStatus, number> = { [EDleStatus.PENDING]: 0, [EDleStatus.VERIFIED]: 0, [EDleStatus.MISSING]: 0, [EDleStatus.UNKNOWN]: 0 }
+    for (const row of rows) {
+        if (Object.values(EDleStatus).includes(row.status as EDleStatus)) counts[row.status as EDleStatus] = Number(row.n)
+    }
+    return counts
+}
+
+// The next solution to ask the DLE about, alphabetical so that a restart goes on where it was.
+export const nextPendingSolution = async (): Promise<IWordmasterWord | undefined> =>
+    getDb()(TABLE_WORDS).select(WORD_COLUMNS).where({ is_solution: true, dle_status: EDleStatus.PENDING }).orderBy('word').first()
+
+export const setDleStatus = async (word: string, status: EDleStatus, now: Date = new Date()): Promise<void> => {
+    await getDb()(TABLE_WORDS).where({ word }).update({ dle_status: status, dle_checked_at: now.toISOString() })
+}
+
+// The words the DLE could not be asked about go back to the queue. How many.
+export const requeueUnknown = async (): Promise<number> =>
+    getDb()(TABLE_WORDS).where({ dle_status: EDleStatus.UNKNOWN }).update({ dle_status: EDleStatus.PENDING })

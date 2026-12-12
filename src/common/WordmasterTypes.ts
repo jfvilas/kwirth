@@ -87,13 +87,34 @@ export interface IWordmasterSettings {
     pageTitle: string
     publicEnabled: boolean
     rateLimitPerMinute: number      // per client IP (RF14)
+    dleCheckEnabled: boolean        // F5: check the solutions against the DLE in the background
 }
 
-// A dictionary word (RF15). F5 adds the state of its DLE check.
+/*
+    F5 — what the DLE says of a solution (PENDING VALIDATION, see docs/plan/PLAN.md "Tipos nuevos de F5").
+    A day is never given a MISSING word; VERIFIED words are drawn first; PENDING and UNKNOWN are drawn when no
+    VERIFIED is left, so that the game never stops because the DLE cannot be reached (P5).
+*/
+export enum EDleStatus {
+    PENDING = 'pending',            // not checked yet
+    VERIFIED = 'verified',          // the DLE has an entry for it
+    MISSING = 'missing',            // the DLE says it is not in the dictionary
+    UNKNOWN = 'unknown'             // the DLE could not be asked (blocked, error): checked again on demand
+}
+
+// The state of the background checker, for the console.
+export interface IDleState {
+    counts: Record<EDleStatus, number>      // solutions only
+    running: boolean
+    lastError?: string                      // why it paused (e.g. HTTP 403 from the DLE)
+}
+
+// A dictionary word (RF15).
 export interface IWordmasterWord {
     word: string
     display: string
     isSolution: boolean
+    dleStatus?: EDleStatus          // as stored; absent in a word on its way in (an import)
 }
 
 // One day of the calendar (RF16, D5).
@@ -148,7 +169,10 @@ export enum EWordmasterCommand {
     PIN_DAY = 'pinday',                 // ADMIN: fix the word of a future day (it must be a solution)
     GET_STATS = 'getstats',             // VIEW: the counters per day of a range
     GET_SETTINGS = 'getsettings',       // VIEW
-    SET_SETTINGS = 'setsettings'        // ADMIN
+    SET_SETTINGS = 'setsettings',       // ADMIN
+    LOAD_RLA_ES = 'loadrlaes',          // ADMIN (F5): import the bundled RLA-ES lists
+    GET_DLE = 'getdle',                 // VIEW (F5): the checker's state
+    CHECK_DLE = 'checkdle'              // ADMIN (F5): requeue the UNKNOWN words and (re)start the checker
 }
 
 export enum EWordmasterMessageSubtype {
@@ -158,7 +182,8 @@ export enum EWordmasterMessageSubtype {
     EXPORT = 'export',
     CALENDAR = 'calendar',
     STATS = 'stats',
-    SETTINGS = 'settings'
+    SETTINGS = 'settings',
+    DLE = 'dle'
 }
 
 export interface IWordmasterRequest extends IInstanceMessage {
@@ -191,6 +216,7 @@ export interface IWordmasterResponse extends IInstanceMessage {
     calendar?: ICalendarDay[]           // CALENDAR
     stats?: IDailyStats[]               // STATS: one element per day of the range, the days at zero included
     settings?: IWordmasterSettings      // SETTINGS, OVERVIEW
+    dle?: IDleState                     // DLE, OVERVIEW
 }
 
 // What an import did (RF15).

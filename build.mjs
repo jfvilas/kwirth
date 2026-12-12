@@ -136,9 +136,15 @@ const distMeta = {
     requiresRestart: meta.requiresRestart ?? false,
     requiresExtension: meta.requiresExtension ?? [],
     tags: meta.tags ?? [],
+    ...(meta.license ? { license: meta.license } : {}),
 }
 fs.writeFileSync(path.join('dist', 'package.json'), JSON.stringify(distMeta, null, 2))
 console.log('Wrote dist/package.json')
+
+// The README goes with the package; and the dictionary's data (RLA-ES, inside dist/back.js) with its own licence.
+fs.copyFileSync('README.md', path.join('dist', 'README.md'))
+fs.cpSync(path.join('assets', 'rla-es'), path.join('dist', 'rla-es'), { recursive: true })
+console.log('Copied README.md and rla-es/ (the licence of the bundled dictionary)')
 
 const npmName = `${meta.publisher}/kwirth-plugin-${meta.id}`
 console.log("Done. Run 'npm publish --access=public' on your 'dist' folder in order to publish your package to npmjs.")

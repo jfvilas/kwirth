@@ -1,4 +1,4 @@
-import { ICalendarDay, IDailyStats, IImportResult, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
+import { ICalendarDay, IDailyStats, IDleState, IImportResult, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
 
 // The console's tabs; the value is what MUI Tabs carries. The settings are a dialog (the ⋮ menu), not a tab.
 export enum EWordmasterTab {
@@ -34,6 +34,7 @@ export interface IWordmasterData {
     stats?: IDailyStats[]
     importResult?: IImportResult                    // the last import, until the tab shows it
     exportText?: string                             // the last export, until the tab downloads it
+    dle?: IDleState                                 // F5: the DLE check of the solutions
 }
 
 export class WordmasterData implements IWordmasterData {
@@ -52,4 +53,5 @@ export class WordmasterData implements IWordmasterData {
     stats: IDailyStats[] | undefined = undefined
     importResult: IImportResult | undefined = undefined
     exportText: string | undefined = undefined
+    dle: IDleState | undefined = undefined
 }

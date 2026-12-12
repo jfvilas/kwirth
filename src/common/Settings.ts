@@ -10,7 +10,8 @@ export const defaultSettings = (now: Date = new Date()): IWordmasterSettings => 
     startDate: todayIn(DEFAULT_TIME_ZONE, now),
     pageTitle: DEFAULT_PAGE_TITLE,
     publicEnabled: true,
-    rateLimitPerMinute: DEFAULT_RATE_LIMIT_PER_MINUTE
+    rateLimitPerMinute: DEFAULT_RATE_LIMIT_PER_MINUTE,
+    dleCheckEnabled: true
 })
 
 // What is wrong with some settings, in words for the admin; undefined when they are fine.

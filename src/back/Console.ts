@@ -1,13 +1,15 @@
 import { IInstanceMessage } from '@kwirthmagnify/kwirth-common'
 import {
-    EWordmasterCommand, EWordmasterMessageSubtype, ICalendarDay, IDailyStats, IImportResult, IWordmasterRequest,
+    EDleStatus, EWordmasterCommand, EWordmasterMessageSubtype, ICalendarDay, IDailyStats, IImportResult, IWordmasterRequest,
     IWordmasterResponse, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORD_LENGTH
 } from '../common/WordmasterTypes'
 import { normalizeWord } from '../common/Engine'
 import { addDays, daysBetween, gameNumber, isValidDate, todayIn } from '../common/Days'
 import { settingsProblem } from '../common/Settings'
 import { ensureSchemaOnce } from './db/Schema'
-import { countWords, deleteWord, exportWords, getWord, listWords, setSolution, upsertWords } from './db/WordRepository'
+import { countWords, deleteWord, exportWords, getWord, listWords, requeueUnknown, setSolution, upsertWords } from './db/WordRepository'
+import { getDleChecker } from './dictionary/Dle'
+import { RLA_ES_GUESSES, RLA_ES_SOLUTIONS } from './dictionary/RlaEs.generated'
 import { dayOfWord, listDays, pinDay } from './db/CalendarRepository'
 import { listStats } from './db/StatsRepository'
 import { getSettings, saveSettings } from './db/SettingsRepository'
@@ -72,14 +74,24 @@ const everyDay = (from: string, to: string, stored: IDailyStats[]): IDailyStats[
 }
 
 // What a command answers is the response without the envelope the channel adds.
-export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean, user: string, now: Date = new Date()): Promise<Omit<IWordmasterResponse, keyof IInstanceMessage | 'msgtype'>> => {
+type TCommandAnswer = Omit<IWordmasterResponse, keyof IInstanceMessage | 'msgtype'>
+
+// F5: the checker runs while it is switched on in the settings; it stops by itself when nothing is pending.
+export const applyDleSetting = (settings: IWordmasterSettings): void => {
+    if (settings.dleCheckEnabled) getDleChecker().start()
+    else getDleChecker().stop()
+}
+
+export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean, user: string, now: Date = new Date()): Promise<TCommandAnswer> => {
     await ensureSchemaOnce()
     const settings = await getSettings(now)
     const today = todayIn(settings.timeZone, now)
+    const overview = async (): Promise<TCommandAnswer> =>
+        ({ subtype: EWordmasterMessageSubtype.OVERVIEW, canAdmin, counts: await countWords(), settings, today, dle: await getDleChecker().state() })
 
     switch (request.command) {
         case EWordmasterCommand.OVERVIEW:
-            return { subtype: EWordmasterMessageSubtype.OVERVIEW, canAdmin, counts: await countWords(), settings, today }
+            return overview()
 
         case EWordmasterCommand.LIST_WORDS: {
             const search = request.search?.trim() ? (normalizeWord(request.search) ?? request.search.trim().toUpperCase()) : ''
@@ -101,7 +113,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             requireAdmin(canAdmin, 'change the solutions')
             const word = wordOf(request.word)
             if (!(await setSolution(word, request.asSolutions === true))) refuse(`'${word}' is not in the dictionary`)
-            return { subtype: EWordmasterMessageSubtype.OVERVIEW, canAdmin, counts: await countWords(), settings, today }
+            return overview()
         }
 
         case EWordmasterCommand.DELETE_WORD: {
@@ -110,7 +122,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             const day = await dayOfWord(word)
             if (day) refuse(`'${word}' is the word of ${day}: it cannot be deleted${day > today ? ' (change that day first)' : ''}`)
             if (!(await deleteWord(word))) refuse(`'${word}' is not in the dictionary`)
-            return { subtype: EWordmasterMessageSubtype.OVERVIEW, canAdmin, counts: await countWords(), settings, today }
+            return overview()
         }
 
         case EWordmasterCommand.EXPORT_WORDS:
@@ -131,6 +143,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             const known = await getWord(word)
             if (!known) refuse(`'${word}' is not in the dictionary`)
             if (!known?.isSolution) refuse(`'${word}' is not a solution: mark it as one first`)
+            if (known?.dleStatus === EDleStatus.MISSING) refuse(`'${word}' is not in the DLE: it cannot be a day's word`)
             const used = await dayOfWord(word)
             if (used && used !== date) refuse(`'${word}' is already the word of ${used}`)
             await pinDay(date, word)
@@ -159,7 +172,33 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             await saveSettings(incoming, user)
             // The public side reads them through a short cache: the next request sees these.
             forgetSettings()
+            applyDleSetting(incoming)
             return { subtype: EWordmasterMessageSubtype.SETTINGS, canAdmin, settings: incoming }
+        }
+
+        case EWordmasterCommand.LOAD_RLA_ES: {
+            requireAdmin(canAdmin, 'import words')
+            // D17: the solutions first, so that a word in both lists stays a solution (upsertWords never demotes).
+            const [solutions, solutionsResult] = parseWordList(RLA_ES_SOLUTIONS, true)
+            const [guesses, guessesResult] = parseWordList(RLA_ES_GUESSES, false)
+            const result: IImportResult = {
+                received: solutionsResult.received + guessesResult.received,
+                imported: (await upsertWords(solutions)) + (await upsertWords(guesses)),
+                rejected: [...solutionsResult.rejected, ...guessesResult.rejected]
+            }
+            applyDleSetting(settings)
+            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords(), dle: await getDleChecker().state() }
+        }
+
+        case EWordmasterCommand.GET_DLE:
+            return { subtype: EWordmasterMessageSubtype.DLE, canAdmin, dle: await getDleChecker().state() }
+
+        case EWordmasterCommand.CHECK_DLE: {
+            requireAdmin(canAdmin, 'check the dictionary')
+            if (!settings.dleCheckEnabled) refuse('The DLE check is switched off in the settings')
+            await requeueUnknown()
+            getDleChecker().start()
+            return { subtype: EWordmasterMessageSubtype.DLE, canAdmin, dle: await getDleChecker().state() }
         }
 
         default:

@@ -1,5 +1,5 @@
 import type { Knex } from '@kwirthmagnify/kwirth-common-sql/back'
-import { MAX_ATTEMPTS } from '../../common/WordmasterTypes'
+import { EDleStatus, MAX_ATTEMPTS } from '../../common/WordmasterTypes'
 import { provision, getDb } from './Connection'
 
 /*
@@ -27,7 +27,10 @@ export const ensureSchema = async (db: Knex): Promise<void> => {
             t.string('display', 32).notNullable()                   // as written, lowercase, accents included (D15)
             t.boolean('is_solution').notNullable().defaultTo(false)
             t.string('created_at').notNullable()                    // ISO-8601
+            t.string('dle_status', 16).notNullable().defaultTo(EDleStatus.PENDING)   // F5: EDleStatus
+            t.string('dle_checked_at')                              // ISO-8601, the last answer of the DLE
             t.index(['is_solution'])
+            t.index(['dle_status'])
         })
     }
     if (!(await db.schema.hasTable(TABLE_CALENDAR))) {

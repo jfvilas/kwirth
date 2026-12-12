@@ -215,6 +215,40 @@ export interface IImportResult {
 
 En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` para las pestañas.
 
+## Tipos nuevos de F5 — ⏳ PENDIENTES DE VALIDAR (programados sin validar por orden expresa del usuario: «no te pares»)
+
+En `src/common/WordmasterTypes.ts`:
+
+```ts
+// Lo que dice el DLE de una solución
+export enum EDleStatus {
+    PENDING = 'pending',            // sin comprobar
+    VERIFIED = 'verified',          // el DLE tiene la entrada
+    MISSING = 'missing',            // el DLE dice que no está
+    UNKNOWN = 'unknown'             // no se pudo preguntar (bloqueo, error): se reencola a mano
+}
+
+// Estado del comprobador, para la consola
+export interface IDleState {
+    counts: Record<EDleStatus, number>      // solo soluciones
+    running: boolean
+    lastError?: string                      // por qué se paró (p. ej. HTTP 403 del DLE)
+}
+
+IWordmasterSettings.dleCheckEnabled: boolean          // por defecto true
+IWordmasterWord.dleStatus?: EDleStatus                // tal como está guardado; ausente en una palabra que entra
+EWordmasterCommand.LOAD_RLA_ES = 'loadrlaes'          // ADMIN: importa las listas RLA-ES que van en el paquete
+EWordmasterCommand.GET_DLE = 'getdle'                 // VIEW: estado del comprobador
+EWordmasterCommand.CHECK_DLE = 'checkdle'             // ADMIN: reencola las UNKNOWN y (re)arranca
+EWordmasterMessageSubtype.DLE = 'dle'
+IWordmasterResponse.dle?: IDleState                   // DLE, OVERVIEW
+```
+
+Solo en el back (`src/back/dictionary/Dle.ts`): `EDleVerdict { FOUND, NOT_FOUND, BLOCKED, UNCLEAR }` (lo que dice
+una página) y `IDleCheckerOptions { urlOf, fetch, intervalMs }` + `TFetch` (inyectables para los tests). Solo en la
+herramienta (`src/tools/Hunspell.ts`): `IAffixRule`, `IAffix`, `TAffixes`, `IDicEntry`.
+Columnas nuevas en `wordmaster_words`: `dle_status` (default `'pending'`, indexada) y `dle_checked_at`.
+
 ## Fases
 
 ### F0 — Esqueleto que arranca
@@ -273,6 +307,8 @@ En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` par
   *soluciones* (formas base) e *intentos válidos* (todas). Licencia y atribución en el paquete.
 - Comprobador DLE: cola lenta (una petición cada pocos segundos), resultado `verified | missing | unknown` y
   forma con tilde por palabra. Solo entran en el calendario las `verified`. Interruptor en Ajustes.
+  ⚠️ Cambiado por P5: el calendario nunca elige `missing`, prefiere `verified` y si no hay, usa las no comprobadas.
+  La forma con tilde no se toma del DLE (ya viene de RLA-ES).
 - Consola: estado de la comprobación (pendientes, verificadas, ausentes) y botón para lanzarla.
 - **Hecho cuando**: tests del importador con un `.dic` de muestra y del comprobador contra un servidor falso
   (los tests nunca llaman a `dle.rae.es`).
@@ -299,6 +335,24 @@ En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` par
   el tag y subir con subtree.
 
 ## Estado
+
+**2026-12-12 — F5 hecha (pendiente de tu validación: tipos arriba, P5 y P6 abajo).** 85 tests en verde
+(`KWIRTH_SQL_PORT=5433 npm test`): `wordlist.test.ts` (hunspell y la heurística con un `.aff`/`.dic` de muestra),
+`dle.test.ts` (clasificador, comprobador contra un DLE falso, preferencia del sorteo), comandos nuevos en
+`console.test.ts`. Ningún test llama a `dle.rae.es` (los de consola inyectan un fetch falso).
+- `tools/rla-es.mjs <carpeta de RLA-ES>` genera `src/back/dictionary/RlaEs.generated.ts` (RLA-ES 2.9 es_ES:
+  **3009 soluciones, 5789 intentos válidos**) y copia las licencias a `assets/rla-es/`; el build las lleva a
+  `dist/rla-es/`. El código de Wordmaster es MIT; los datos de RLA-ES van con su licencia (GPL-3+/LGPL-3+/MPL-1.1+).
+- Heurística de «forma base»: la entrada del `.dic` tiene flags propios y no es un plural que dé otra entrada. Las
+  entradas sin flags del `.dic` son casi todas conjugaciones irregulares (darán, diera), imperativos con pronombre
+  (ámala, amaos) y abreviaturas (aprox): quedan como intentos válidos. Se pierden invariables buenas (ahora, desde,
+  atlas, enero). Siguen saliendo palabras raras o arcaicas (jeliz, ragua): el filtro de verdad era el DLE (P5).
+- Consola: botón «Load RLA-ES», línea «DLE check» con contadores y «Check again», columna DLE en la tabla,
+  interruptor en Settings. El comprobador vive en `globalThis` (una recarga del back lo sustituye).
+- Dev: se borró la tabla `wordmaster_words` de `kwirthdev_wordmaster` para recrearla con las columnas nuevas
+  (**tenía 0 palabras**: no se perdió nada; calendario, estadísticas y ajustes intactos).
+- ⏳ Sin e2e propio de F5: el botón «Load RLA-ES» carga 8 800 palabras de verdad en el dev (no es no destructivo).
+  Se valida a mano.
 
 **2026-12-12 — F3 y F4 hechas.** F4 validada por el usuario a mano (consola, menú ⋮ / hamburguesa en la
 `ChannelAppBar`, diálogo de Settings, Statistics por periodo, Swagger UI). **E2E de F4: 11/11 en verde**
@@ -327,3 +381,12 @@ días al 100 %, total 97 %).
 - D15 (enlace a la RAE) obliga a que `words` guarde la forma original además de la normalizada: entra en F2.
   D16 (cabeceras anti-iframe) entra en F3.
 - PRD P3 (cómo se gana en cada modo de juego). Solo afecta a F6.
+- **P5 (pregunta para el usuario) — el DLE bloquea a los servidores.** `dle.rae.es` contesta **403 de Cloudflare
+  («Just a moment...»)** a cualquier petición que no sea un navegador: el comprobador no puede verificar nada.
+  Lo programado: un 403/429/desafío es `UNKNOWN`, nunca `MISSING`; el comprobador **se para**, dice por qué en la
+  consola y espera a «Check again». El sorteo **nunca** elige `missing`, prefiere `verified` y, si no queda ninguna,
+  sigue con las no comprobadas (el juego no se para por el DLE). Fijar un día rechaza `missing`.
+  Opciones: (a) dejarlo así; (b) pedir a la RAE su API oficial (requiere convenio); (c) quitar el comprobador.
+- **P6 (pregunta para el usuario) — calidad de las soluciones sin el DLE.** Con la heurística salen ~3000
+  soluciones, con alguna rara (jeliz, ragua, deñar). ¿Bastan, o prefieres una lista de soluciones curada a mano
+  (p. ej. las 2000 más frecuentes de un corpus) e importada con «Import»?
