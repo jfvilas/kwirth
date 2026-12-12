@@ -13,6 +13,7 @@ import {
 } from '../common/WordmasterTypes'
 import { applyDleSetting, runCommand } from './Console'
 import { replaceDleChecker } from './dictionary/Dle'
+import { replaceRoomTicker } from './party/Rooms'
 import { getSettings } from './db/SettingsRepository'
 import { ensureSchemaOnce } from './db/Schema'
 import { buildDelegatingRouter, buildRouter, registerRouter } from './api/Router'
@@ -49,6 +50,8 @@ export class WordmasterChannel implements IChannel {
         this.backChannelObject = backChannelObject
         registerRouter(buildRouter(this.logWarning, __WORDMASTER_VERSION__))
         replaceDleChecker()
+        // F6: the rooms' clock (deadlines of the turns and rounds) and their retention (D24)
+        replaceRoomTicker(this.logWarning)
     }
 
     private logWarning = (text: string): void => { this.backChannelObject.logWarning?.(text) }

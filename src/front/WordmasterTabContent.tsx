@@ -7,7 +7,7 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as
 import { WordmasterTile } from './icons'
 import { EStatsPeriod, EWordmasterTab, IWordmasterData } from './WordmasterData'
 import { useStandardTable } from './useStandardTable'
-import { API_DOCS, API_V1, EDleStatus, EWordmasterCommand, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
+import { API_DOCS, API_V1, EDleStatus, ERoomStatus, EWordmasterCommand, IRoomSummary, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
 import { addDays, daysBetween, gameNumber, isValidDate } from '../common/Days'
 import { normalizeWord } from '../common/Engine'
 import { settingsProblem } from '../common/Settings'
@@ -17,7 +17,7 @@ const CALENDAR_DAYS = 30                // RF16: the past and the next 30 days (
 const MAX_STATS_DAYS = 366              // the back refuses a longer range
 const SEARCH_DELAY_MS = 300             // the search runs in the back: it waits for the user to stop typing
 const SETTINGS_WIDTH = 600              // the settings dialog's content: fixed, no field or warning makes it jump
-const SETTINGS_HEIGHT = 580
+const SETTINGS_HEIGHT = 720
 const DLE_POLL_MS = 10000               // the checker's state while it runs
 
 const cellText = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
@@ -120,9 +120,10 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId, data?.started])
 
-    // The calendar asks for its days when it is shown.
+    // The calendar asks for its days when it is shown; the rooms too.
     useEffect(() => {
         if (data?.started && instanceId && data.tab === EWordmasterTab.CALENDAR) sendCommand(EWordmasterCommand.GET_CALENDAR)
+        if (data?.started && instanceId && data.tab === EWordmasterTab.ROOMS) sendCommand(EWordmasterCommand.LIST_ROOMS)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId, data?.started, data?.tab])
 
@@ -202,6 +203,8 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
         return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId, data?.dle?.running])
+    const rooms = useStandardTable<IRoomSummary>(data?.rooms ?? [], r => [r.hostName, r.code ?? '', r.mode, r.status, r.token], 'createdAt',
+        { createdAt: 170, hostName: 160, mode: 120, status: 110, players: 90, rounds: 90, code: 100, endedAt: 170 }, 'wordmaster-rooms', undefined, 'desc')
     const calendar = useStandardTable<ICalendarDay>(calendarRows, d => [d.date, String(d.number), d.display], 'date', { date: 140, number: 100, display: 200, pinned: 120 }, 'wordmaster-calendar', undefined, 'desc')
     const stats = useStandardTable<IDailyStats>(data?.stats ?? [], s => [s.date], 'date', { date: 140, started: 110, finished: 110, won: 110 }, 'wordmaster-stats', undefined, 'desc')
 
@@ -409,6 +412,60 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
         </Box>
     )
 
+    // ── Rooms (F6, RF27) ─────────────────────────────────────────────────────────────────────────────────────────
+    const activeRoom = (r: IRoomSummary): boolean => r.status === ERoomStatus.LOBBY || r.status === ERoomStatus.PLAYING
+    const when = (iso?: string): string => iso ? iso.replace('T', ' ').slice(0, 16) : ''
+    const roomsTab = (
+        <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }}>
+                <Typography variant='body2' sx={{ color: 'text.secondary', flex: 1 }}>
+                    The party rooms players create on the public page. A finished or cancelled room is deleted after {data.settings?.partyRetentionDays ?? 30} days.
+                </Typography>
+                <Button variant='outlined' size='small' startIcon={<Refresh />} disabled={data.busy} onClick={() => sendCommand(EWordmasterCommand.LIST_ROOMS)} data-testid='wordmaster-rooms-refresh'>Refresh</Button>
+            </Box>
+            <TableToolbar title='Rooms' shown={rooms.shown.length} total={data.rooms?.length ?? 0} filter={rooms.filter} onFilter={rooms.setFilter} placeholder='Filter rooms…' testId='wordmaster-rooms-toolbar'
+                detail={`${(data.rooms ?? []).filter(activeRoom).length} active`} />
+            <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, mr: 1 }}>
+                <Table size='small' stickyHeader data-testid='wordmaster-rooms' sx={{ tableLayout: 'fixed', width: '100%' }}>
+                    <TableHead><TableRow>
+                        {rooms.header('createdAt', 'Created')}
+                        {rooms.header('hostName', 'Host')}
+                        {rooms.header('mode', 'Mode')}
+                        {rooms.header('status', 'Status')}
+                        {rooms.header('players', 'Players', 'right')}
+                        {rooms.header('rounds', 'Rounds', 'right')}
+                        {rooms.header('code', 'Code')}
+                        {rooms.header('endedAt', 'Ended')}
+                        <TableCell sx={{ width: 80 }} align='right'>Actions</TableCell>
+                    </TableRow></TableHead>
+                    <TableBody>
+                        {rooms.shown.length === 0 ? empty(9, data.rooms?.length ? 'No room matches the filter.' : 'Nobody has created a room yet.')
+                            : rooms.shown.map(r => (
+                                <TableRow key={r.token} hover data-testid={`wordmaster-room-${r.token}`}>
+                                    <TableCell sx={cellText}>{when(r.createdAt)}</TableCell>
+                                    <TableCell sx={cellText}>{r.hostName}</TableCell>
+                                    <TableCell sx={cellText}>{r.mode}</TableCell>
+                                    <TableCell sx={{ ...cellText, color: activeRoom(r) ? 'success.main' : 'text.secondary' }}>{r.status}</TableCell>
+                                    <TableCell align='right'>{r.players}</TableCell>
+                                    <TableCell align='right'>{r.rounds}</TableCell>
+                                    <TableCell sx={{ ...cellText, fontFamily: 'monospace' }}>{r.code ?? ''}</TableCell>
+                                    <TableCell sx={cellText}>{when(r.endedAt)}</TableCell>
+                                    <TableCell align='right' sx={{ py: 0 }}>
+                                        <Tooltip title='Cancel the room'><span>
+                                            <IconButton size='small' disabled={!canWrite || !activeRoom(r)} data-testid={`wordmaster-room-cancel-${r.token}`}
+                                                onClick={() => confirm('Cancel room', `Cancel ${r.hostName}'s room for all its players?`, () => sendCommand(EWordmasterCommand.CANCEL_ROOM, { token: r.token }, true))}>
+                                                <Delete fontSize='small' />
+                                            </IconButton>
+                                        </span></Tooltip>
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                    </TableBody>
+                </Table>
+            </TableContainer>
+        </Box>
+    )
+
     // ── Statistics ───────────────────────────────────────────────────────────────────────────────────────────────
     const changePeriod = (period: EStatsPeriod): void => {
         // Custom starts from the range that was shown, so that only the date that matters has to be changed.
@@ -508,7 +565,8 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     const tabs: Record<EWordmasterTab, JSX.Element> = {
         [EWordmasterTab.DICTIONARY]: dictionaryTab,
         [EWordmasterTab.CALENDAR]: calendarTab,
-        [EWordmasterTab.STATISTICS]: statisticsTab
+        [EWordmasterTab.STATISTICS]: statisticsTab,
+        [EWordmasterTab.ROOMS]: roomsTab
     }
 
     return (
@@ -529,6 +587,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                 <Tab value={EWordmasterTab.DICTIONARY} label='Dictionary' icon={<Description fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-dictionary' />
                 <Tab value={EWordmasterTab.CALENDAR} label='Calendar' icon={<Schedule fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-calendar' />
                 <Tab value={EWordmasterTab.STATISTICS} label='Statistics' icon={<BarChartIcon fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-statistics' />
+                <Tab value={EWordmasterTab.ROOMS} label='Rooms' icon={<Subject fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-rooms' />
             </Tabs>
             {tabs[data.tab] ?? dictionaryTab}
 
@@ -572,6 +631,18 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                         onChange={e => setField({ rateLimitPerMinute: Number(e.target.value) })} helperText='Above it, the API answers 429 for the rest of the minute' data-testid='wordmaster-settings-ratelimit' />
                     <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.dleCheckEnabled ?? false} onChange={(_e, v) => setField({ dleCheckEnabled: v })} data-testid='wordmaster-settings-dle' />}
                         label='Check the solutions against the DLE (dle.rae.es), one every few seconds' />
+                    <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.partyEnabled ?? false} onChange={(_e, v) => setField({ partyEnabled: v })} data-testid='wordmaster-settings-party' />}
+                        label='Party rooms (players create rooms and play in turns)' />
+                    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+                        <TextField size='small' type='number' label='Players per room' value={form?.partyMaxPlayers ?? ''}
+                            onChange={e => setField({ partyMaxPlayers: Number(e.target.value) })} data-testid='wordmaster-settings-party-players' />
+                        <TextField size='small' type='number' label='Rooms per player a day' value={form?.partyRoomsPerClientPerDay ?? ''}
+                            onChange={e => setField({ partyRoomsPerClientPerDay: Number(e.target.value) })} data-testid='wordmaster-settings-party-daily' />
+                        <TextField size='small' type='number' label='Active rooms at a time' value={form?.partyMaxActiveRooms ?? ''}
+                            onChange={e => setField({ partyMaxActiveRooms: Number(e.target.value) })} data-testid='wordmaster-settings-party-active' />
+                        <TextField size='small' type='number' label='Days a finished room is kept' value={form?.partyRetentionDays ?? ''}
+                            onChange={e => setField({ partyRetentionDays: Number(e.target.value) })} data-testid='wordmaster-settings-party-retention' />
+                    </Box>
                 </DialogContent>
             </KwirthDialog>
 

@@ -1,7 +1,11 @@
 import express, { NextFunction, Request, Response, Router } from 'express'
 import { getDce, hasDce } from '@kwirthmagnify/kwirth-common-back'
 import type { ISwaggerUi } from '@kwirthmagnify/kwirth-dce-swagger-ui'
-import { API_V1, API_DOCS, EApiError, IApiErrorBody, SWAGGER_UI_DCE } from '../../common/WordmasterTypes'
+import { API_V1, API_DOCS, EApiError, IApiErrorBody, IRoomView, PLAYER_HEADER, ROOMS, SWAGGER_UI_DCE } from '../../common/WordmasterTypes'
+import {
+    IReply, answerCancel, answerCreate, answerJoin, answerOpen, answerPartyGuess, answerPropose, answerRemove, answerRoom,
+    answerStart, streamStart, subscribe
+} from '../party/Rooms'
 import { answerGuess, answerSolution, answerToday, currentSettings } from './Answers'
 import { openApiFor } from './OpenApi'
 import { clientOf, createRateLimiter } from './RateLimit'
@@ -49,6 +53,61 @@ const noDcePage = (apiBase: string): string => `<!DOCTYPE html><html><head><meta
 
 const errorBody = (error: EApiError, message: string): IApiErrorBody => ({ error, message })
 
+// A live stream says it is alive this often, so that no proxy closes it for being idle.
+const STREAM_PING_MS = 25_000
+
+/*
+    F6 — the party rooms (PRD §11). The player is their id (RF22), in the x-wordmaster-player header; the live
+    stream (D25, an EventSource, which cannot send headers) takes it as ?player=.
+*/
+const addRoomRoutes = (api: Router, log: (text: string) => void): void => {
+    const player = (req: Request): unknown => req.headers[PLAYER_HEADER]
+    const send = <T>(res: Response, reply: IReply<T>): void => { res.status(reply.status).json(reply.body) }
+    const roundOf = (req: Request): number => Number.parseInt(req.params.round, 10)
+
+    api.post(ROOMS, async (req: Request, res: Response) => send(res, await answerCreate(log, req.body, clientOf(req.headers['x-forwarded-for'], req.socket.remoteAddress))))
+    api.post(`${ROOMS}/join`, async (req: Request, res: Response) => send(res, await answerJoin(log, req.body)))
+    api.get(`${ROOMS}/:token`, async (req: Request, res: Response) => send(res, await answerRoom(log, req.params.token, player(req))))
+    api.post(`${ROOMS}/:token/start`, async (req: Request, res: Response) => send(res, await answerStart(log, req.params.token, player(req))))
+    api.post(`${ROOMS}/:token/propose`, async (req: Request, res: Response) => send(res, await answerPropose(log, req.params.token, player(req), req.body)))
+    api.post(`${ROOMS}/:token/rounds/:round/open`, async (req: Request, res: Response) => send(res, await answerOpen(log, req.params.token, player(req), roundOf(req))))
+    api.post(`${ROOMS}/:token/rounds/:round/guess`, async (req: Request, res: Response) => send(res, await answerPartyGuess(log, req.params.token, player(req), roundOf(req), req.body)))
+    api.post(`${ROOMS}/:token/remove`, async (req: Request, res: Response) => send(res, await answerRemove(log, req.params.token, player(req), req.body)))
+    api.post(`${ROOMS}/:token/cancel`, async (req: Request, res: Response) => send(res, await answerCancel(log, req.params.token, player(req))))
+
+    // D25: the room as this player sees it, again on every change, as server-sent events.
+    api.get(`${ROOMS}/:token/events`, async (req: Request, res: Response) => {
+        const playerId = req.query.player
+        let first: IRoomView | undefined
+        try {
+            first = await streamStart(req.params.token, playerId)
+        }
+        catch (err) {
+            log(`[wordmaster] party stream: ${err instanceof Error ? err.message : String(err)}`)
+            res.status(503).json(errorBody(EApiError.NOT_READY, 'Wordmaster is not ready: try again in a moment'))
+            return
+        }
+        if (!first) {
+            res.status(404).json(errorBody(EApiError.NOT_FOUND, 'There is no such room, or you are not in it'))
+            return
+        }
+        res.status(200)
+        res.setHeader('Content-Type', 'text/event-stream')
+        res.setHeader('Cache-Control', 'no-store')
+        res.setHeader('Connection', 'keep-alive')
+        res.setHeader('X-Accel-Buffering', 'no')        // nginx: do not hold the events back
+        res.flushHeaders()
+        const write = (view: IRoomView): void => { res.write(`event: room\ndata: ${JSON.stringify(view)}\n\n`) }
+        write(first)
+        const unsubscribe = subscribe(req.params.token, { playerId: String(playerId), send: write })
+        const ping = setInterval(() => res.write(': ping\n\n'), STREAM_PING_MS)
+        req.on('close', () => {
+            clearInterval(ping)
+            unsubscribe()
+        })
+    })
+}
+
 export const buildRouter = (log: (text: string) => void, version: string): Router => {
     const router = Router()
 
@@ -90,6 +149,7 @@ export const buildRouter = (log: (text: string) => void, version: string): Route
         const reply = await answerSolution(log, req.params.date)
         res.status(reply.status).json(reply.body)
     })
+    addRoomRoutes(api, log)
     api.get('/openapi.json', (req: Request, res: Response) => {
         res.json(openApiFor(`${req.baseUrl}`))
     })

@@ -32,5 +32,10 @@ export enum ESpaScreen {
     LANDING = 'landing',
     GAME = 'game',
     STATS = 'stats',
-    HELP = 'help'
+    HELP = 'help',
+    PARTY = 'party',                // F6: create a room, or join one (#/party)
+    ROOM = 'room'                   // F6: the room (#/room)
 }
+
+// F6: the rooms this browser is in: token → the player's id (RF22). PENDING VALIDATION (PLAN "Tipos nuevos de F6").
+export type TRoomSeats = Record<string, string>

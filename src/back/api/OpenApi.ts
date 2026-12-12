@@ -1,4 +1,6 @@
-import { EApiError, EGuessRejection, EHint, MAX_ATTEMPTS, WORD_LENGTH } from '../../common/WordmasterTypes'
+import {
+    EApiError, EGuessRejection, EHint, EPartyMode, ERoomStatus, ERoundStatus, MAX_ATTEMPTS, PLAYER_HEADER, ROOMS, WORD_LENGTH
+} from '../../common/WordmasterTypes'
 
 // RF13: the public API's contract, served at /api/v1/openapi.json with this Kwirth's address as its server.
 
@@ -24,6 +26,69 @@ const revealed = {
 }
 
 const errors = (...codes: number[]) => Object.fromEntries(codes.map(c => [String(c), { description: 'Error', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } }]))
+
+// F6: the party rooms. The player is their id, in the x-wordmaster-player header.
+const json = (ref: string) => ({ 'application/json': { schema: { $ref: `#/components/schemas/${ref}` } } })
+const playerHeader = { name: PLAYER_HEADER, in: 'header', required: true, schema: { type: 'string', format: 'uuid' } }
+const tokenPath = { name: 'token', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }
+const roundPath = { name: 'round', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }
+const roomAction = (summary: string, extra: object = {}) => ({
+    post: {
+        summary,
+        parameters: [tokenPath, playerHeader],
+        ...extra,
+        responses: { '200': { description: 'The room', content: json('Room') }, ...errors(400, 403, 404, 409, 429, 503) }
+    }
+})
+const roomPaths = {
+    [ROOMS]: {
+        post: {
+            summary: 'Create a party room',
+            requestBody: { required: true, content: json('CreateRoom') },
+            responses: { '201': { description: 'The host, in the room', content: json('RoomEntry') }, ...errors(400, 429, 503) }
+        }
+    },
+    [`${ROOMS}/join`]: {
+        post: {
+            summary: 'Join a room by its token or its code',
+            requestBody: { required: true, content: json('JoinRoom') },
+            responses: { '201': { description: 'The player, in the room', content: json('RoomEntry') }, ...errors(400, 404, 409, 429, 503) }
+        }
+    },
+    [`${ROOMS}/{token}`]: {
+        get: {
+            summary: 'The room as the player sees it',
+            parameters: [tokenPath, playerHeader],
+            responses: { '200': { description: 'The room', content: json('Room') }, ...errors(403, 404, 429, 503) }
+        }
+    },
+    [`${ROOMS}/{token}/events`]: {
+        get: {
+            summary: 'The room, live (server-sent events: one "room" event per change)',
+            parameters: [tokenPath, { name: 'player', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } }],
+            responses: { '200': { description: 'text/event-stream' }, ...errors(404, 429, 503) }
+        }
+    },
+    [`${ROOMS}/{token}/start`]: roomAction('Start the room (the host)'),
+    [`${ROOMS}/{token}/propose`]: roomAction("Propose the word of your turn", {
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['word'], properties: { word: { type: 'string' } } } } } }
+    }),
+    [`${ROOMS}/{token}/rounds/{round}/open`]: {
+        post: { ...roomAction('Open a round: in window mode, your clock starts').post, parameters: [tokenPath, roundPath, playerHeader] }
+    },
+    [`${ROOMS}/{token}/rounds/{round}/guess`]: {
+        post: {
+            summary: 'A guess in a round',
+            parameters: [tokenPath, roundPath, playerHeader],
+            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['guess'], properties: { guess: { type: 'string' } } } } } },
+            responses: { '200': { description: 'The guess, taken or rejected, and the room', content: json('PartyGuessReply') }, ...errors(400, 403, 404, 409, 429, 503) }
+        }
+    },
+    [`${ROOMS}/{token}/remove`]: roomAction('Take a player out (the host)', {
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['seat'], properties: { seat: { type: 'integer' } } } } } }
+    }),
+    [`${ROOMS}/{token}/cancel`]: roomAction('Cancel the room (the host)')
+}
 
 export const openApiFor = (serverUrl: string) => ({
     openapi: '3.0.3',
@@ -65,7 +130,8 @@ export const openApiFor = (serverUrl: string) => ({
                     ...errors(400, 403, 404, 429, 503)
                 }
             }
-        }
+        },
+        ...roomPaths
     },
     components: {
         schemas: {
@@ -100,7 +166,57 @@ export const openApiFor = (serverUrl: string) => ({
                     solution: { $ref: '#/components/schemas/RevealedWord' }
                 }
             },
-            RevealedWord: revealed
+            RevealedWord: revealed,
+            CreateRoom: {
+                type: 'object',
+                required: ['name', 'mode'],
+                properties: {
+                    name: { type: 'string', maxLength: 20, description: "The host's visible name" },
+                    mode: { type: 'string', enum: Object.values(EPartyMode) },
+                    proposeSeconds: { type: 'integer', description: 'Time to propose a word: 60 live, 900 in window mode by default' },
+                    playSeconds: { type: 'integer', description: 'Live modes: time to play a round, 180 by default' },
+                    windowMinutes: { type: 'integer', description: 'Window mode: how long the room lasts, 240 by default' }
+                }
+            },
+            JoinRoom: {
+                type: 'object',
+                required: ['room', 'name'],
+                properties: {
+                    room: { type: 'string', description: "The room's token, or its 6-letter code while it may be joined" },
+                    name: { type: 'string', maxLength: 20 }
+                }
+            },
+            RoomEntry: {
+                type: 'object',
+                required: ['playerId', 'room'],
+                properties: {
+                    playerId: { type: 'string', format: 'uuid', description: 'Keep it: it is the player in this room (x-wordmaster-player)' },
+                    room: { $ref: '#/components/schemas/Room' }
+                }
+            },
+            Room: {
+                type: 'object',
+                description: 'The room as the player sees it. A round\'s word only to its proposer, to a player who finished it, or to all once closed.',
+                properties: {
+                    token: { type: 'string', format: 'uuid' },
+                    code: { type: 'string' },
+                    mode: { type: 'string', enum: Object.values(EPartyMode) },
+                    status: { type: 'string', enum: Object.values(ERoomStatus) },
+                    now: { type: 'string', format: 'date-time' },
+                    me: { type: 'object' },
+                    players: { type: 'array', items: { type: 'object' } },
+                    rounds: { type: 'array', items: { type: 'object', properties: { status: { type: 'string', enum: Object.values(ERoundStatus) } } } }
+                }
+            },
+            PartyGuessReply: {
+                type: 'object',
+                required: ['accepted', 'room'],
+                properties: {
+                    accepted: { type: 'boolean' },
+                    rejection: { type: 'string', enum: Object.values(EGuessRejection) },
+                    room: { $ref: '#/components/schemas/Room' }
+                }
+            }
         }
     }
 })

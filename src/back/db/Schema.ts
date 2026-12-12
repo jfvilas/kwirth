@@ -15,6 +15,9 @@ export const TABLE_CALENDAR = 'wordmaster_calendar'
 export const TABLE_DAILY_STATS = 'wordmaster_daily_stats'
 // The settings, one row per scope ('global'). No row = nobody wrote them yet.
 export const TABLE_SETTINGS = 'wordmaster_settings'
+// F6: one row per party room. The room itself is ONE document (state_json), changed under a row lock; the columns
+// beside it are what the console lists and what the ticker and the retention sweep look for.
+export const TABLE_ROOMS = 'wordmaster_rooms'
 
 // The column that counts the games won in n attempts (1..MAX_ATTEMPTS): plain columns, so that the counters are
 // increments in one UPDATE and two players finishing at once never lose one.
@@ -48,6 +51,22 @@ export const ensureSchema = async (db: Knex): Promise<void> => {
             t.integer('finished').notNullable().defaultTo(0)
             t.integer('won').notNullable().defaultTo(0)
             for (let n = 1; n <= MAX_ATTEMPTS; n++) t.integer(wonInColumn(n)).notNullable().defaultTo(0)
+        })
+    }
+    if (!(await db.schema.hasTable(TABLE_ROOMS))) {
+        await db.schema.createTable(TABLE_ROOMS, (t) => {
+            t.string('token', 36).notNullable().primary()           // UUID v4: the room's key (PRD §11)
+            t.string('code', 8).unique()                            // P4 b: short code while players may join
+            t.string('status', 16).notNullable()                    // ERoomStatus
+            t.string('mode', 16).notNullable()                      // EPartyMode
+            t.string('host_name', 64).notNullable()
+            t.integer('players').notNullable()
+            t.string('created_at').notNullable()                    // ISO-8601
+            t.string('ended_at')                                    // ISO-8601: D24 counts from here
+            t.string('next_deadline')                               // ISO-8601: when the ticker looks at it again
+            t.text('state_json').notNullable()                      // IStoredRoom
+            t.index(['status'])
+            t.index(['next_deadline'])
         })
     }
     if (!(await db.schema.hasTable(TABLE_SETTINGS))) {

@@ -12,6 +12,8 @@ export const CHANNEL = 'wordmaster'
 */
 export const E2E_PREFIX = 'qxzw'
 export const E2E_WORDS = ['qxzwj', 'qxzwk', 'qxzwv']
+// The party's (02): the words its players propose and guess, as valid guesses only.
+export const E2E_PARTY_WORDS = ['qxzwb', 'qxzwc', 'qxzwd', 'qxzwf']
 
 export async function login(page: Page): Promise<void> {
     await page.goto('/')

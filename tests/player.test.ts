@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyStats, letterHints, newGame, shareText, withFinishedGame } from '../src/public/Player'
+import { emptyStats, newGame, shareText, withFinishedGame } from '../src/public/Player'
+import { letterHints } from '../src/public/Ui'
 import { EHint } from '../src/common/WordmasterTypes'
 import { IStoredGame } from '../src/public/Types'
 

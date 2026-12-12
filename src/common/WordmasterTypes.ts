@@ -36,7 +36,9 @@ export enum EApiError {
     DAY_OVER = 'day-over',              // 409: a guess for a day that is no longer today
     RATE_LIMITED = 'rate-limited',      // 429
     DISABLED = 'disabled',              // 503: the public game is switched off (RF18)
-    NOT_READY = 'not-ready'             // 503: no word can be given to the day (no solutions, or no database)
+    NOT_READY = 'not-ready',            // 503: no word can be given to the day (no solutions, or no database)
+    CONFLICT = 'conflict',              // 409 (F6): not now, in this state of the room (already started, not your turn…)
+    LIMIT_REACHED = 'limit-reached'     // 429 (F6): a party limit of D22 (players per room, rooms per day, active rooms)
 }
 
 export interface IApiErrorBody {
@@ -80,6 +82,146 @@ export interface IRevealedWord {
     raeUrl: string
 }
 
+// ── F6: party mode (PRD §11) — PENDING VALIDATION, see docs/plan/PLAN.md "Tipos nuevos de F6" ─────────────
+
+export const ROOMS = '/rooms'                   // under API_V1
+export const PLAYER_HEADER = 'x-wordmaster-player'  // the player's id; the SSE stream takes it as ?player=
+
+// D20: the four ways to play a room.
+export enum EPartyMode {
+    TOGETHER = 'together',          // live, everybody the same round, max playSeconds: won → fewer tries → less time
+    WINDOW = 'window',              // rounds open as they are proposed, each played whenever until the window closes
+    FASTEST = 'fastest',            // live race: the round closes at the first win, which takes the only point
+    FEWEST = 'fewest'               // live, max playSeconds: by tries only, ties share the place
+}
+
+export enum ERoomStatus {
+    LOBBY = 'lobby',                // players join (token or code)
+    PLAYING = 'playing',            // started: nobody joins any more
+    FINISHED = 'finished',
+    CANCELLED = 'cancelled'
+}
+
+export enum ERoundStatus {
+    WAITING = 'waiting',            // not its turn yet
+    PROPOSING = 'proposing',        // its proposer has until 'deadline' to give a word
+    PLAYING = 'playing',            // open until 'deadline'
+    CLOSED = 'closed',              // played: its points are given
+    SKIPPED = 'skipped'             // its proposer gave no word in time (D19)
+}
+
+// How a player stands in a round, as everybody sees it (never their letters).
+export enum EPlayState {
+    SITTING_OUT = 'sitting-out',    // the proposer, or who missed the turn before (D19, D21)
+    NOT_STARTED = 'not-started',
+    PLAYING = 'playing',
+    WON = 'won',
+    LOST = 'lost'                   // out of tries, or the round closed before they won
+}
+
+// POST /rooms (RF20)
+export interface ICreateRoomRequest {
+    name: string                    // the host's visible name
+    mode: EPartyMode
+    proposeSeconds?: number         // D19: 60 live, 900 in WINDOW by default
+    playSeconds?: number            // live modes: 180 by default
+    windowMinutes?: number          // WINDOW: 240 by default
+}
+
+// POST /rooms/join (RF21): 'room' is the token or the short code (P4 b).
+export interface IJoinRoomRequest {
+    room: string
+    name: string
+}
+
+// What create and join answer: the player's id, to keep in localStorage (RF22), and the room.
+export interface IRoomEntry {
+    playerId: string
+    room: IRoomView
+}
+
+// The room as ONE player sees it: never another player's id, never a word before its time (D26).
+export interface IRoomView {
+    token: string
+    code?: string                   // while players may join
+    mode: EPartyMode
+    status: ERoomStatus
+    now: string                     // the server's clock (ISO), for the countdowns
+    proposeSeconds: number
+    playSeconds: number
+    windowMinutes: number
+    windowEndsAt?: string           // WINDOW, once started
+    me: IRoomPlayer
+    players: IRoomPlayer[]          // by seat
+    rounds: IRoundView[]            // in turn order, once started
+}
+
+export interface IRoomPlayer {
+    seat: number                    // the public id of a player in the room
+    name: string
+    host: boolean
+    removed: boolean
+    points: number
+}
+
+export interface IRoundView {
+    number: number                  // 1..
+    proposerSeat: number
+    status: ERoundStatus
+    deadline?: string               // ISO: PROPOSING → for the word; PLAYING → when it closes
+    word?: IRevealedPartyWord       // to its proposer; to a player who finished it; to all once closed
+    results: IRoundResult[]         // one per player of the room
+    mine?: IPartyGame               // the player's own game of this round
+}
+
+export interface IRevealedPartyWord {
+    word: string
+    display: string
+    raeUrl: string
+}
+
+export interface IRoundResult {
+    seat: number
+    state: EPlayState
+    attempts?: number               // once won
+    ms?: number                     // once won: from the start of their clock (TOGETHER, WINDOW)
+    points?: number                 // once the round is closed
+}
+
+export interface IPartyGame {
+    guesses: string[]
+    hints: EHint[][]
+    over: boolean
+    won: boolean
+    startedAt?: string              // WINDOW: when they opened it
+}
+
+// POST /rooms/:token/rounds/:n/guess
+export interface IPartyGuessReply {
+    accepted: boolean
+    rejection?: EGuessRejection
+    room: IRoomView
+}
+
+// The console's list (RF27).
+export interface IRoomSummary {
+    token: string
+    code?: string
+    mode: EPartyMode
+    status: ERoomStatus
+    hostName: string
+    players: number
+    rounds: number
+    createdAt: string
+    startedAt?: string
+    endedAt?: string
+}
+
+export const DEFAULT_PARTY_MAX_PLAYERS = 20
+export const DEFAULT_PARTY_ROOMS_PER_CLIENT_PER_DAY = 3
+export const DEFAULT_PARTY_MAX_ACTIVE_ROOMS = 50
+export const DEFAULT_PARTY_RETENTION_DAYS = 30
+
 // The settings (RF18): one row in Postgres.
 export interface IWordmasterSettings {
     timeZone: string                // IANA
@@ -88,6 +230,11 @@ export interface IWordmasterSettings {
     publicEnabled: boolean
     rateLimitPerMinute: number      // per client IP (RF14)
     dleCheckEnabled: boolean        // F5: check the solutions against the DLE in the background
+    partyEnabled: boolean           // F6: rooms may be created (the public switch closes them too)
+    partyMaxPlayers: number         // F6, D22: players per room
+    partyRoomsPerClientPerDay: number   // F6, D22: rooms one client (IP) may create a day
+    partyMaxActiveRooms: number     // F6, D22: rooms not finished at the same time
+    partyRetentionDays: number      // F6, D24: a finished or cancelled room is deleted after these days
 }
 
 /*
@@ -172,7 +319,9 @@ export enum EWordmasterCommand {
     SET_SETTINGS = 'setsettings',       // ADMIN
     LOAD_RLA_ES = 'loadrlaes',          // ADMIN (F5): import the bundled RLA-ES lists
     GET_DLE = 'getdle',                 // VIEW (F5): the checker's state
-    CHECK_DLE = 'checkdle'              // ADMIN (F5): requeue the UNKNOWN words and (re)start the checker
+    CHECK_DLE = 'checkdle',             // ADMIN (F5): requeue the UNKNOWN words and (re)start the checker
+    LIST_ROOMS = 'listrooms',           // VIEW (F6): the rooms, the active ones first
+    CANCEL_ROOM = 'cancelroom'          // ADMIN (F6)
 }
 
 export enum EWordmasterMessageSubtype {
@@ -183,7 +332,8 @@ export enum EWordmasterMessageSubtype {
     CALENDAR = 'calendar',
     STATS = 'stats',
     SETTINGS = 'settings',
-    DLE = 'dle'
+    DLE = 'dle',
+    ROOMS = 'rooms'
 }
 
 export interface IWordmasterRequest extends IInstanceMessage {
@@ -201,6 +351,7 @@ export interface IWordmasterRequest extends IInstanceMessage {
     from?: string                       // GET_STATS
     to?: string                         // GET_STATS
     settings?: IWordmasterSettings      // SET_SETTINGS
+    token?: string                      // CANCEL_ROOM
 }
 
 export interface IWordmasterResponse extends IInstanceMessage {
@@ -217,6 +368,7 @@ export interface IWordmasterResponse extends IInstanceMessage {
     stats?: IDailyStats[]               // STATS: one element per day of the range, the days at zero included
     settings?: IWordmasterSettings      // SETTINGS, OVERVIEW
     dle?: IDleState                     // DLE, OVERVIEW
+    rooms?: IRoomSummary[]              // ROOMS
 }
 
 // What an import did (RF15).

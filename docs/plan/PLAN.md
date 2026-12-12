@@ -249,6 +249,37 @@ una página) y `IDleCheckerOptions { urlOf, fetch, intervalMs }` + `TFetch` (iny
 herramienta (`src/tools/Hunspell.ts`): `IAffixRule`, `IAffix`, `TAffixes`, `IDicEntry`.
 Columnas nuevas en `wordmaster_words`: `dle_status` (default `'pending'`, indexada) y `dle_checked_at`.
 
+## Tipos nuevos de F6 — ⏳ PENDIENTES DE VALIDAR (programados sin validar por orden expresa del usuario)
+
+En `src/common/WordmasterTypes.ts` (compartidos back / SPA / consola):
+
+```ts
+ROOMS = '/rooms'; PLAYER_HEADER = 'x-wordmaster-player'
+EApiError.CONFLICT = 'conflict' (409) · EApiError.LIMIT_REACHED = 'limit-reached' (429)
+enum EPartyMode { TOGETHER='together', WINDOW='window', FASTEST='fastest', FEWEST='fewest' }      // D20
+enum ERoomStatus { LOBBY, PLAYING, FINISHED, CANCELLED }
+enum ERoundStatus { WAITING, PROPOSING, PLAYING, CLOSED, SKIPPED }
+enum EPlayState { SITTING_OUT, NOT_STARTED, PLAYING, WON, LOST }      // lo que todos ven de cada jugador en una ronda
+ICreateRoomRequest { name, mode, proposeSeconds?, playSeconds?, windowMinutes? }
+IJoinRoomRequest { room /* token o código */, name }
+IRoomEntry { playerId, room: IRoomView }
+IRoomView { token, code?, mode, status, now, proposeSeconds, playSeconds, windowMinutes, windowEndsAt?, me, players, rounds }
+IRoomPlayer { seat, name, host, removed, points }          // 'seat' es el id PÚBLICO; el playerId nunca sale
+IRoundView { number, proposerSeat, status, deadline?, word?: IRevealedPartyWord, results: IRoundResult[], mine?: IPartyGame }
+IRevealedPartyWord { word, display, raeUrl }
+IRoundResult { seat, state: EPlayState, attempts?, ms?, points? }
+IPartyGame { guesses, hints, over, won, startedAt? }
+IPartyGuessReply { accepted, rejection?, room }
+IRoomSummary { token, code?, mode, status, hostName, players, rounds, createdAt, startedAt?, endedAt? }   // consola
+IWordmasterSettings += partyEnabled, partyMaxPlayers (20), partyRoomsPerClientPerDay (3), partyMaxActiveRooms (50), partyRetentionDays (30)
+EWordmasterCommand += LIST_ROOMS='listrooms' (VIEW), CANCEL_ROOM='cancelroom' (ADMIN) · IWordmasterRequest.token? · subtype ROOMS · IWordmasterResponse.rooms?
+```
+
+Solo en el back (`src/back/party/RoomEngine.ts`): el documento guardado `IStoredRoom` / `IStoredPlayer` /
+`IStoredRound` / `IStoredPlay` / `IRoundPoints` y la clase `RoomError(status, error, message)`.
+SPA: `ESpaScreen.PARTY='party'`, `ESpaScreen.ROOM='room'`, `TRoomSeats = Record<token, playerId>` (localStorage).
+Consola: `EWordmasterTab.ROOMS = 'rooms'`.
+
 ## Fases
 
 ### F0 — Esqueleto que arranca
@@ -318,7 +349,9 @@ Columnas nuevas en `wordmaster_words`: `dle_status` (default `'pending'`, indexa
   anfitrión sí/no, palabra propuesta), `room_rounds`, `room_results`. Borrado a los 30 días (D24) en un barrido
   periódico. **Sin emails ni sender** (PRD §11 revisado el 2026-12-12).
 - Crear sala devuelve el token; entrar con el token (a mano o por `?room=<token>`) devuelve el identificador del
-  jugador, que la SPA guarda en localStorage. Límites de D22 por cliente (`clientOf`). Pendiente P4 (código corto).
+  jugador, que la SPA guarda en localStorage. Límites de D22 por cliente (`clientOf`). P4: hecho como (b), código
+  corto de 6 letras (pendiente de tu validación).
+  ⚠️ Cambiado: una tabla `wordmaster_rooms` con la sala como documento, no cuatro (ver Estado).
 - Motor de sala: orden de turnos al azar, turno de propuesta con tiempo limitado y paso al siguiente si no hay
   palabra válida (D19), quien propone o pierde su turno no juega esa ronda (D21), los cuatro modos de juego
   (D20). Las soluciones nunca salen antes de tiempo (D26).
@@ -335,6 +368,36 @@ Columnas nuevas en `wordmaster_words`: `dle_status` (default `'pending'`, indexa
   el tag y subir con subtree.
 
 ## Estado
+
+**2026-12-12 — F6 hecha (pendiente de tu validación: tipos arriba y decisiones de diseño aquí).**
+101 tests unitarios en verde (`party.test.ts`: motor puro — modos, desempates, turno perdido, ventana, quitar,
+cancelar, D26; `rooms.test.ts`: API contra Postgres — token y código, límites D22, interruptores, ticker,
+retención, consola; `router.test.ts`: HTTP y el stream SSE). **E2E: 14/14 en verde + 1 saltado**
+(`e2e/tests/02-party.spec.ts`: 3 jugadores en navegadores separados, uno entra por la URL `?room=`, otro
+tecleando el código; 3 rondas en vivo con propuesta, intento inválido, fallo y acierto; consola lista y cancela).
+El test del juego del día (F3) **se salta** en este dev: no hay soluciones, así que hoy no tiene palabra
+(`No game today on this environment`). Jugará solo cuando el diccionario tenga soluciones.
+Decisiones que he tomado sin ti (revísalas):
+- **Una tabla** `wordmaster_rooms` con la sala entera como documento JSON (`state_json`) bajo `SELECT … FOR UPDATE`,
+  en vez de las 4 tablas del plan (rooms, players, rounds, results). Motivo: cada jugada cambia sala, ronda y
+  resultado a la vez; un documento bloqueado es atómico y simple. Las columnas de al lado (estado, modo, anfitrión,
+  jugadores, `next_deadline`, `ended_at`) son para la consola, el ticker y la retención.
+- **P4 = (b)**, tu propuesta: código corto de 6 letras (sin I ni O), único, válido solo hasta que empieza la sala.
+- **Salas por cliente y día (D22) en memoria**, como el límite de peticiones: así no se guarda ninguna IP. Un
+  reinicio lo olvida.
+- **Un ticker** por proceso (cada 1 s) avanza las salas con plazo vencido y empuja el cambio por SSE; cada hora
+  borra las salas terminadas hace más de `partyRetentionDays`. Una sala que nadie empieza se cancela a las 24 h.
+  ⚠️ Con varias réplicas de Kwirth el SSE solo llega a los conectados a la réplica que hizo el cambio (el estado en
+  BD sí es correcto): para HA haría falta un bus. Hoy Kwirth es una réplica.
+- **D19 «no juega esa ronda»** lo he leído así: quien pierde su turno se sienta fuera de la **siguiente ronda que se
+  juegue** (la del siguiente que propone). Si encadenan varios, todos se sientan fuera de esa.
+- **Puntos**: N = jugadores de la ronda (sin el que propone ni los sentados fuera); empates comparten puesto en
+  todos los modos (en *A la vez* y *Ventana* el empate exige mismos intentos y mismo tiempo al ms).
+- **Ventana**: las propuestas siguen el turno sin esperar a que se jueguen (15 min cada una); el reloj de cada
+  jugador empieza al abrir la ronda (`POST …/rounds/:n/open`). Las rondas no propuestas al cerrar la ventana se
+  saltan.
+- **Al más rápido**: además se cierra a los `playSeconds` (180 s) si nadie acierta.
+- Un intento rechazado se queda escrito (como en el juego del día); el jugador lo borra.
 
 **2026-12-12 — F5 hecha (pendiente de tu validación: tipos arriba, P5 y P6 abajo).** 85 tests en verde
 (`KWIRTH_SQL_PORT=5433 npm test`): `wordlist.test.ts` (hunspell y la heurística con un `.aff`/`.dic` de muestra),

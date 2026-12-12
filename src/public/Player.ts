@@ -1,6 +1,6 @@
 import { EHint, MAX_ATTEMPTS } from '../common/WordmasterTypes'
 import { addDays } from '../common/Days'
-import { IPlayerStats, IStoredGame } from './Types'
+import { IPlayerStats, IStoredGame, TRoomSeats } from './Types'
 
 /*
     What the SPA keeps of the player, in their own browser (D6): today's game and their statistics. The rules are
@@ -39,22 +39,6 @@ export const withFinishedGame = (stats: IPlayerStats, game: IStoredGame): IPlaye
         next.currentStreak = 0
     }
     return next
-}
-
-// The best hint each letter has had: what the keyboard paints (CORRECT beats PRESENT beats ABSENT).
-const RANK: Record<EHint, number> = { [EHint.ABSENT]: 1, [EHint.PRESENT]: 2, [EHint.CORRECT]: 3 }
-
-export const letterHints = (game: IStoredGame): Map<string, EHint> => {
-    const best = new Map<string, EHint>()
-    game.guesses.forEach((guess, row) => {
-        Array.from(guess).forEach((letter, i) => {
-            const hint = game.hints[row]?.[i]
-            if (!hint) return
-            const current = best.get(letter)
-            if (!current || RANK[hint] > RANK[current]) best.set(letter, hint)
-        })
-    })
-    return best
 }
 
 const EMOJI: Record<EHint, string> = { [EHint.CORRECT]: '🟩', [EHint.PRESENT]: '🟨', [EHint.ABSENT]: '⬛' }
@@ -99,3 +83,34 @@ export const saveGame = (game: IStoredGame): void => write(GAME_KEY, game)
 export const loadStats = (): IPlayerStats => ({ ...emptyStats(), ...(read<IPlayerStats>(STATS_KEY) ?? {}) })
 
 export const saveStats = (stats: IPlayerStats): void => write(STATS_KEY, stats)
+
+// ── F6: the rooms of this browser (RF22) ──────────────────────────────────────────────────────────
+
+const SEATS_KEY = 'wordmaster.rooms'
+const ROOM_KEY = 'wordmaster.room'
+const NAME_KEY = 'wordmaster.name'
+
+export const loadSeats = (): TRoomSeats => read<TRoomSeats>(SEATS_KEY) ?? {}
+
+// The room shown in #/room, and the player's id in it.
+export const currentSeat = (): { token: string, playerId: string } | undefined => {
+    const token = read<string>(ROOM_KEY)
+    const playerId = token ? loadSeats()[token] : undefined
+    return token && playerId ? { token, playerId } : undefined
+}
+
+export const enterRoom = (token: string, playerId: string): void => {
+    write(SEATS_KEY, { ...loadSeats(), [token]: playerId })
+    write(ROOM_KEY, token)
+}
+
+export const forgetRoom = (token: string): void => {
+    const seats = loadSeats()
+    delete seats[token]
+    write(SEATS_KEY, seats)
+    if (read<string>(ROOM_KEY) === token) write(ROOM_KEY, '')
+}
+
+export const loadName = (): string => read<string>(NAME_KEY) ?? ''
+
+export const saveName = (name: string): void => write(NAME_KEY, name)

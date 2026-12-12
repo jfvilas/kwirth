@@ -11,7 +11,7 @@ import { getSettings, saveSettings } from '../src/back/db/SettingsRepository'
 import { forgetSettings } from '../src/back/api/Answers'
 import { buildDelegatingRouter, buildRouter, registerRouter } from '../src/back/api/Router'
 import { todayIn } from '../src/common/Days'
-import { API_DOCS, API_V1, EApiError, SWAGGER_UI_DCE, WORDMASTER_ROUTER_ALIAS } from '../src/common/WordmasterTypes'
+import { API_DOCS, API_V1, EApiError, PLAYER_HEADER, SWAGGER_UI_DCE, WORDMASTER_ROUTER_ALIAS } from '../src/common/WordmasterTypes'
 import { DCE_REGISTRY, EDceState } from '@kwirthmagnify/kwirth-common'
 import type { ISwaggerUiOptions } from '@kwirthmagnify/kwirth-dce-swagger-ui'
 
@@ -74,7 +74,36 @@ test('openapi: the contract, with this server', async () => {
     const doc = await res.json() as { openapi: string, servers: { url: string }[], paths: Record<string, unknown> }
     assert.equal(doc.openapi, '3.0.3')
     assert.equal(doc.servers[0].url, `/channel/${WORDMASTER_ROUTER_ALIAS}${API_V1}`)
-    assert.deepEqual(Object.keys(doc.paths), ['/today', '/guess', '/solution/{date}'])
+    assert.deepEqual(Object.keys(doc.paths), [
+        '/today', '/guess', '/solution/{date}',
+        '/rooms', '/rooms/join', '/rooms/{token}', '/rooms/{token}/events', '/rooms/{token}/start', '/rooms/{token}/propose',
+        '/rooms/{token}/rounds/{round}/open', '/rooms/{token}/rounds/{round}/guess', '/rooms/{token}/remove', '/rooms/{token}/cancel'
+    ])
+})
+
+test('rooms over HTTP: create, the player header, the live stream', async () => {
+    const created = await fetch(`${base}${API_V1}/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana', mode: 'together' }) })
+    assert.equal(created.status, 201)
+    const entry = await created.json() as { playerId: string, room: { token: string } }
+    const token = entry.room.token
+    assert.equal((await fetch(`${base}${API_V1}/rooms/${token}`)).status, 403)
+    const mine = await fetch(`${base}${API_V1}/rooms/${token}`, { headers: { [PLAYER_HEADER]: entry.playerId } })
+    assert.equal(mine.status, 200)
+    assert.equal((await fetch(`${base}${API_V1}/rooms/${token}/events?player=nobody`)).status, 404)
+
+    const controller = new AbortController()
+    const stream = await fetch(`${base}${API_V1}/rooms/${token}/events?player=${entry.playerId}`, { signal: controller.signal })
+    assert.equal(stream.status, 200)
+    assert.match(stream.headers.get('content-type') ?? '', /^text\/event-stream/)
+    const reader = (stream.body as ReadableStream<Uint8Array>).getReader()
+    const first = new TextDecoder().decode((await reader.read()).value)
+    assert.match(first, /^event: room\ndata: \{.*"name":"Ana"/)
+    // a change is pushed
+    const joined = await fetch(`${base}${API_V1}/rooms/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: token, name: 'Bea' }) })
+    assert.equal(joined.status, 201)
+    const second = new TextDecoder().decode((await reader.read()).value)
+    assert.match(second, /"name":"Bea"/)
+    controller.abort()
 })
 
 test('docs: without the swagger-ui DCE, a page that says so and links the document', async () => {

@@ -1,8 +1,10 @@
-import { EApiError, EGuessRejection, EHint, IToday, MAX_ATTEMPTS, WORD_LENGTH } from '../common/WordmasterTypes'
+import { EApiError, EHint, IToday, MAX_ATTEMPTS, WORD_LENGTH } from '../common/WordmasterTypes'
 import { normalizeWord } from '../common/Engine'
 import { getToday, isError, postGuess } from './Api'
-import { letterHints, loadGame, loadStats, saveGame, saveStats, shareText, withFinishedGame } from './Player'
+import { loadGame, loadStats, saveGame, saveStats, shareText, withFinishedGame } from './Player'
 import { ESpaScreen, IPlayerStats, IStoredGame } from './Types'
+import { FLIP_MS, FLIP_STEP_MS, REJECTION_TEXT, button, el, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
+import { leaveParty, renderParty, renderRoom, roomInUrl } from './Party'
 
 /*
     Wordmaster's public mobile SPA (F3). Vanilla TypeScript: it runs outside Kwirth (no React, no MUI from the core)
@@ -15,53 +17,7 @@ import { ESpaScreen, IPlayerStats, IStoredGame } from './Types'
 const app = document.getElementById('app') as HTMLElement
 const TITLE = app.dataset.title ?? 'Wordmaster'
 
-// The keyboard of the Spanish layout (RF2): enter at the left of the bottom row, delete at its right.
-const ENTER = 'ENTER'
-const DELETE = 'DELETE'
-const KEY_ROWS: string[][] = [
-    ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-    ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'Ñ'],
-    [ENTER, 'Z', 'X', 'C', 'V', 'B', 'N', 'M', DELETE]
-]
-
-// How long the flip of a revealed row takes, letter after letter (keep in step with styles.css).
-const FLIP_MS = 300
-const FLIP_STEP_MS = 250
-
-const REJECTION_TEXT: Record<EGuessRejection, string> = {
-    [EGuessRejection.NOT_A_WORD]: 'Not in the word list',
-    [EGuessRejection.LENGTH]: `Words of ${WORD_LENGTH} letters`,
-    [EGuessRejection.ALPHABET]: 'Letters only'
-}
-
 const PRAISE = ['Genius', 'Magnificent', 'Impressive', 'Splendid', 'Great', 'Phew']
-
-// ── DOM helpers ───────────────────────────────────────────────────────────────────────────────────
-
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
-    const node = document.createElement(tag)
-    if (className) node.className = className
-    if (text !== undefined) node.textContent = text
-    return node
-}
-
-const button = (className: string, text: string, onClick: () => void, label?: string): HTMLButtonElement => {
-    const b = el('button', className, text)
-    b.type = 'button'
-    if (label) b.setAttribute('aria-label', label)
-    b.addEventListener('click', onClick)
-    return b
-}
-
-let toastTimer: ReturnType<typeof setTimeout> | undefined
-const toast = (text: string, ms = 1800): void => {
-    document.querySelector('.toast')?.remove()
-    if (toastTimer) clearTimeout(toastTimer)
-    const node = el('div', 'toast', text)
-    node.setAttribute('role', 'status')
-    document.body.appendChild(node)
-    toastTimer = setTimeout(() => node.remove(), ms)
-}
 
 const go = (screen: ESpaScreen): void => {
     const hash = screen === ESpaScreen.LANDING ? '#/' : `#/${screen === ESpaScreen.GAME ? 'play' : screen}`
@@ -74,6 +30,8 @@ const screenOf = (hash: string): ESpaScreen => {
         case '#/play': return ESpaScreen.GAME
         case '#/stats': return ESpaScreen.STATS
         case '#/help': return ESpaScreen.HELP
+        case '#/party': return ESpaScreen.PARTY
+        case '#/room': return ESpaScreen.ROOM
         default: return ESpaScreen.LANDING
     }
 }
@@ -140,6 +98,9 @@ const renderLanding = async (): Promise<void> => {
     links.appendChild(button('secondary', 'How to play', () => go(ESpaScreen.HELP)))
     links.appendChild(button('secondary', 'Statistics', () => go(ESpaScreen.STATS)))
     landing.appendChild(links)
+    const party = button('secondary', 'Play with friends', () => go(ESpaScreen.PARTY))
+    party.dataset.testid = 'landing-party'
+    landing.appendChild(party)
     app.replaceChildren(landing)
 
     try {
@@ -204,63 +165,16 @@ let round = 0
 const board = el('div', 'board')
 const keyboard = el('div', 'keyboard')
 
-const tileClass = (hint: EHint | undefined, letter: string): string =>
-    `tile${hint ? ` ${hint}` : letter ? ' filled' : ''}`
-
 const paintBoard = (reveal?: number): void => {
-    if (!game) return
-    const rows: HTMLElement[] = []
-    for (let r = 0; r < MAX_ATTEMPTS; r++) {
-        const row = el('div', 'row')
-        const done = r < game.guesses.length
-        const current = r === game.guesses.length && !game.over
-        const letters = Array.from(done ? game.guesses[r] : current ? typed : '')
-        for (let i = 0; i < WORD_LENGTH; i++) {
-            const letter = letters[i] ?? ''
-            const tile = el('div', tileClass(done ? game.hints[r][i] : undefined, letter), letter)
-            if (current && i === letters.length) tile.classList.add('active')
-            if (r === reveal) {
-                tile.classList.add('reveal')
-                tile.style.animationDelay = `${i * FLIP_STEP_MS}ms`
-            }
-            row.appendChild(tile)
-        }
-        rows.push(row)
-    }
-    board.replaceChildren(...rows)
+    if (game) paintBoardOf(board, game, typed, reveal)
 }
 
 const paintKeyboard = (): void => {
-    if (!game) return
-    const hints = letterHints(game)
-    const rows = KEY_ROWS.map(keys => {
-        const row = el('div', 'key-row')
-        for (const key of keys) {
-            switch (key) {
-                case ENTER:
-                    row.appendChild(button('key wide', '✓', () => void submit(), 'Enter'))
-                    break
-                case DELETE:
-                    row.appendChild(button('key wide', '⌫', () => removeLetter(), 'Delete'))
-                    break
-                default: {
-                    const hint = hints.get(key)
-                    row.appendChild(button(`key${hint ? ` ${hint}` : ''}`, key, () => addLetter(key)))
-                }
-            }
-        }
-        return row
-    })
-    keyboard.replaceChildren(...rows)
+    if (game) paintKeyboardOf(keyboard, game, { letter: addLetter, enter: () => void submit(), remove: removeLetter })
 }
 
 const shakeCurrentRow = (): void => {
-    if (!game) return
-    const row = board.children[game.guesses.length] as HTMLElement | undefined
-    if (!row) return
-    row.classList.remove('shake')
-    void row.offsetWidth          // restart the animation
-    row.classList.add('shake')
+    if (game) shakeRow(board, game.guesses.length)
 }
 
 const addLetter = (letter: string): void => {
@@ -430,23 +344,31 @@ const leaveGame = (): void => {
 
 const render = (): void => {
     document.querySelector('.sheet')?.remove()
-    switch (screenOf(window.location.hash)) {
+    const screen = screenOf(window.location.hash)
+    if (screen !== ESpaScreen.GAME) leaveGame()
+    if (screen !== ESpaScreen.ROOM) leaveParty()
+    switch (screen) {
         case ESpaScreen.GAME:
             void renderGame()
             break
         case ESpaScreen.STATS:
-            leaveGame()
             renderStats()
             break
         case ESpaScreen.HELP:
-            leaveGame()
             renderHelp()
             break
+        case ESpaScreen.PARTY:
+            renderParty(app, header)
+            break
+        case ESpaScreen.ROOM:
+            renderRoom(app, header)
+            break
         default:
-            leaveGame()
             void renderLanding()
     }
 }
 
 window.addEventListener('hashchange', render)
+// F6: a shared room link (?room=<token>) opens the screen to join it, with the token already there (RF21).
+if (roomInUrl() && !window.location.hash) window.location.replace('#/party')
 render()

@@ -1,10 +1,11 @@
-import { ICalendarDay, IDailyStats, IDleState, IImportResult, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
+import { ICalendarDay, IDailyStats, IDleState, IImportResult, IRoomSummary, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
 
 // The console's tabs; the value is what MUI Tabs carries. The settings are a dialog (the ⋮ menu), not a tab.
 export enum EWordmasterTab {
     DICTIONARY = 'dictionary',
     CALENDAR = 'calendar',
-    STATISTICS = 'statistics'
+    STATISTICS = 'statistics',
+    ROOMS = 'rooms'                 // F6: the party rooms (RF27)
 }
 
 // The periods the statistics offer, counted back from the game's today (its time zone).
@@ -35,6 +36,7 @@ export interface IWordmasterData {
     importResult?: IImportResult                    // the last import, until the tab shows it
     exportText?: string                             // the last export, until the tab downloads it
     dle?: IDleState                                 // F5: the DLE check of the solutions
+    rooms?: IRoomSummary[]                          // F6: the party rooms, the active ones first
 }
 
 export class WordmasterData implements IWordmasterData {
@@ -54,4 +56,5 @@ export class WordmasterData implements IWordmasterData {
     importResult: IImportResult | undefined = undefined
     exportText: string | undefined = undefined
     dle: IDleState | undefined = undefined
+    rooms: IRoomSummary[] | undefined = undefined
 }

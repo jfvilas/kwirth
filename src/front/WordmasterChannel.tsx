@@ -83,6 +83,9 @@ export class WordmasterChannel implements IChannel {
                     case EWordmasterMessageSubtype.SETTINGS:
                         data.settings = response.settings
                         break
+                    case EWordmasterMessageSubtype.ROOMS:
+                        data.rooms = response.rooms ?? []
+                        break
                 }
                 data.busy = false
                 return { action: EChannelRefreshAction.REFRESH }

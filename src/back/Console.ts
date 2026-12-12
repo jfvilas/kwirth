@@ -9,6 +9,9 @@ import { settingsProblem } from '../common/Settings'
 import { ensureSchemaOnce } from './db/Schema'
 import { countWords, deleteWord, exportWords, getWord, listWords, requeueUnknown, setSolution, upsertWords } from './db/WordRepository'
 import { getDleChecker } from './dictionary/Dle'
+import { listRooms, withRoom } from './db/RoomRepository'
+import { RoomError, cancelRoom } from './party/RoomEngine'
+import { publish } from './party/Rooms'
 import { RLA_ES_GUESSES, RLA_ES_SOLUTIONS } from './dictionary/RlaEs.generated'
 import { dayOfWord, listDays, pinDay } from './db/CalendarRepository'
 import { listStats } from './db/StatsRepository'
@@ -26,6 +29,7 @@ const MAX_STATS_DAYS = 366
 const MAX_PAGE = 500
 const DEFAULT_PAGE = 100
 const MAX_IMPORT_LINES = 200_000
+const MAX_ROOMS_LISTED = 500
 
 const refuse = (text: string): never => { throw new Error(text) }
 
@@ -188,6 +192,21 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             }
             applyDleSetting(settings)
             return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords(), dle: await getDleChecker().state() }
+        }
+
+        case EWordmasterCommand.LIST_ROOMS:
+            return { subtype: EWordmasterMessageSubtype.ROOMS, canAdmin, rooms: await listRooms(MAX_ROOMS_LISTED) }
+
+        case EWordmasterCommand.CANCEL_ROOM: {
+            requireAdmin(canAdmin, 'cancel rooms')
+            const token = request.token ?? ''
+            const done = await withRoom(token, room => { cancelRoom(room, now); return [true, undefined] }).catch((err: unknown) => {
+                if (err instanceof RoomError) refuse(err.message)
+                throw err
+            })
+            if (!done) refuse('There is no such room')
+            if (done) publish(done.room, now)
+            return { subtype: EWordmasterMessageSubtype.ROOMS, canAdmin, rooms: await listRooms(MAX_ROOMS_LISTED) }
         }
 
         case EWordmasterCommand.GET_DLE:
