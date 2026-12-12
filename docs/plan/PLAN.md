@@ -362,6 +362,25 @@ Consola: `EWordmasterTab.ROOMS = 'rooms'`.
 - **Hecho cuando**: tests del motor de sala (modos, desempates, ventana que cierra) y e2e de una sala de 3
   jugadores en directo (uno entra por URL, otro tecleando el token) y otra en ventana.
 
+### F6b — Modos de party (rediseño del usuario, 2026-12-12) — ⏳ tipos pendientes de validar, sin programar
+Sustituye a los cuatro modos de F6 (TOGETHER, WINDOW, FASTEST, FEWEST): desaparecen TOGETHER y **WINDOW** (todas
+las rondas son en directo, una detrás de otra).
+- El creador **marca qué modos entran** y **elige cuántas rondas** hay. Las rondas rotan por los modos marcados, en el
+  orden de la tabla.
+- Puntos **por puestos** (1º = N, 2º = N−1…; N = jugadores de la ronda), salvo Base. Quien falla, 0; los empates
+  comparten puesto. Toda ronda acaba cuando todos han terminado o se agota el tiempo máximo.
+
+| # | Modo | Palabra | Intentos | Puntos |
+|---|------|---------|----------|--------|
+| 1 | Base | la sortea la plataforma | 6 | fijos: N a cada acertante |
+| 2 | Menos intentos | la sortea la plataforma | 6 | puestos por intentos |
+| 3 | Más rápido | la sortea la plataforma | 6 | puestos solo por tiempo (no acaba al primer acierto) |
+| 4 | Reducción progresiva | la sortea la plataforma | 6, 5, 4, 3, 2 cada vez que sale el modo; luego 2 | puestos por intentos |
+| 5 | Palabra propuesta | la propone un participante por turno, sin sugerencias del diccionario y validada por la plataforma; él no juega esa ronda | 6 | puestos por intentos |
+
+Abierto: tipos (ver la conversación: `modes`, `rounds` en la petición; `mode` y `maxAttempts` por ronda; fuera
+`windowMinutes`, `windowEndsAt`, `startedAt`), y si en modo 5 el turno de proponer rota por todos los jugadores.
+
 ### F7 — Publicación
 - README (qué es, cómo exponer la ruta, API con ejemplos `curl`), guía en `docs/`, icono SVG propio.
 - Publicar `@jfvilas/kwirth-plugin-wordmaster`, añadir su entrada al `manifest.json` raíz de jfvilas/kwirth, crear
