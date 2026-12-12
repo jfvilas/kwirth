@@ -11,6 +11,8 @@ export const MAX_ATTEMPTS = 6
 // The channel's own router, mounted by the core with no authentication at <root>/channel/wordmaster (PRD D7).
 export const WORDMASTER_ROUTER_ALIAS = 'wordmaster'
 export const API_V1 = '/api/v1'
+export const API_DOCS = '/docs'                 // under API_V1: Swagger UI, from the core's DCE
+export const SWAGGER_UI_DCE = 'swagger-ui'      // the DCE's id (dces/swagger-ui): optional, the API works without it
 
 // What one letter of a guess is worth (PRD §5).
 export enum EHint {

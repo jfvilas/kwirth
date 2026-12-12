@@ -1,5 +1,7 @@
 import express, { NextFunction, Request, Response, Router } from 'express'
-import { API_V1, EApiError, IApiErrorBody } from '../../common/WordmasterTypes'
+import { getDce, hasDce } from '@kwirthmagnify/kwirth-common-back'
+import type { ISwaggerUi } from '@kwirthmagnify/kwirth-dce-swagger-ui'
+import { API_V1, API_DOCS, EApiError, IApiErrorBody, SWAGGER_UI_DCE } from '../../common/WordmasterTypes'
 import { answerGuess, answerSolution, answerToday, currentSettings } from './Answers'
 import { openApiFor } from './OpenApi'
 import { clientOf, createRateLimiter } from './RateLimit'
@@ -37,6 +39,13 @@ export const buildDelegatingRouter = (): Router => {
 
 // Enough for six five-letter words and a date, with room to spare; anything bigger is not a game.
 const BODY_LIMIT = '4kb'
+
+// apiBase is the API's own path (req.baseUrl of its router): the link works with or without a trailing slash.
+const noDcePage = (apiBase: string): string => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Wordmaster API</title></head><body style="font-family:sans-serif;max-width:40em;margin:3em auto">
+<h1>Wordmaster API</h1>
+<p>The page to try the API needs the <b>swagger-ui</b> DCE, which is not installed in this Kwirth. Install it from Kwirth's extensions (type <i>DCE</i>).</p>
+<p>The OpenAPI document is still here: <a href="${apiBase}/openapi.json">openapi.json</a>.</p>
+</body></html>`
 
 const errorBody = (error: EApiError, message: string): IApiErrorBody => ({ error, message })
 
@@ -83,6 +92,15 @@ export const buildRouter = (log: (text: string) => void, version: string): Route
     })
     api.get('/openapi.json', (req: Request, res: Response) => {
         res.json(openApiFor(`${req.baseUrl}`))
+    })
+    // The page to read and try the API: Swagger UI from the core's DCE (optional; without it, a page that says so).
+    api.use(API_DOCS, (req: Request, res: Response, next: NextFunction) => {
+        if (!hasDce(SWAGGER_UI_DCE)) {
+            // req.baseUrl here is the docs' mount (…/api/v1/docs): the API is its parent.
+            res.status(503).type('html').send(noDcePage(req.baseUrl.slice(0, -API_DOCS.length)))
+            return
+        }
+        getDce<ISwaggerUi>(SWAGGER_UI_DCE).handler({ specUrl: '../openapi.json', title: 'Wordmaster API' })(req, res, next)
     })
 
     // Anything else under the API: its own 404 in JSON, never the core's HTML.

@@ -1,24 +1,59 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { IContentProps, ChannelNotStarted, ENotifyLevel, MsgBoxButtons, MsgBoxOk, MsgBoxYesNo, TableToolbar } from '@kwirthmagnify/kwirth-common-front'
+import { IContentProps, ChannelAppBar, ChannelNotStarted, EDialogKind, ENotifyLevel, KwirthDialog, MsgBoxButtons, MsgBoxOk, MsgBoxYesNo, TableToolbar } from '@kwirthmagnify/kwirth-common-front'
 import { EInstanceMessageAction, EInstanceMessageFlow, EInstanceMessageType } from '@kwirthmagnify/kwirth-common'
-import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Tooltip, Typography, useTheme } from '@mui/material'
-import { BarChart as BarChartIcon, ContentCopy, Delete, Description, Download, Edit, Launch, Refresh, Save, Schedule, Settings, Upload } from '@kwirthmagnify/kwirth-common-front/icons'
+import { Alert, Box, Button, Checkbox, Chip, DialogContent, Drawer, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Select, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Tooltip, Typography, useTheme } from '@mui/material'
+import { BarChart as BarChartIcon, ContentCopy, Delete, Description, Download, Edit, ExitToApp, Launch, Menu as MenuIcon, MoreVert, Schedule, Settings, Subject, Upload } from '@kwirthmagnify/kwirth-common-front/icons'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import { WordmasterTile } from './icons'
-import { EWordmasterTab, IWordmasterData } from './WordmasterData'
+import { EStatsPeriod, EWordmasterTab, IWordmasterData } from './WordmasterData'
 import { useStandardTable } from './useStandardTable'
-import { API_V1, EWordmasterCommand, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
+import { API_DOCS, API_V1, EWordmasterCommand, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
 import { addDays, daysBetween, gameNumber, isValidDate } from '../common/Days'
 import { normalizeWord } from '../common/Engine'
 import { settingsProblem } from '../common/Settings'
 
 const PAGE_SIZE = 100                   // the back's default page
 const CALENDAR_DAYS = 30                // RF16: the past and the next 30 days (the back sends the same range)
-const STATS_DAYS = 30                   // the statistics open on the last 30 days
 const MAX_STATS_DAYS = 366              // the back refuses a longer range
 const SEARCH_DELAY_MS = 300             // the search runs in the back: it waits for the user to stop typing
+const SETTINGS_WIDTH = 600              // the settings dialog's content: fixed, no field or warning makes it jump
+const SETTINGS_HEIGHT = 520
 
 const cellText = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+
+const PERIOD_LABEL: Record<EStatsPeriod, string> = {
+    [EStatsPeriod.LAST_7_DAYS]: 'Last 7 days',
+    [EStatsPeriod.LAST_30_DAYS]: 'Last 30 days',
+    [EStatsPeriod.LAST_90_DAYS]: 'Last 90 days',
+    [EStatsPeriod.THIS_MONTH]: 'This month',
+    [EStatsPeriod.LAST_MONTH]: 'Last month',
+    [EStatsPeriod.THIS_YEAR]: 'This year',
+    [EStatsPeriod.CUSTOM]: 'Custom'
+}
+
+// The days of a period, as [from, to], both included, counted from the game's today (its time zone).
+const periodRange = (period: EStatsPeriod, today: string, customFrom: string, customTo: string): [string, string] => {
+    const firstOfMonth = `${today.slice(0, 8)}01`
+    switch (period) {
+        case EStatsPeriod.LAST_7_DAYS: return [addDays(today, -6), today]
+        case EStatsPeriod.LAST_30_DAYS: return [addDays(today, -29), today]
+        case EStatsPeriod.LAST_90_DAYS: return [addDays(today, -89), today]
+        case EStatsPeriod.THIS_MONTH: return [firstOfMonth, today]
+        case EStatsPeriod.LAST_MONTH: {
+            const lastDay = addDays(firstOfMonth, -1)
+            return [`${lastDay.slice(0, 8)}01`, lastDay]
+        }
+        case EStatsPeriod.THIS_YEAR: return [`${today.slice(0, 4)}-01-01`, today]
+        case EStatsPeriod.CUSTOM: return [customFrom, customTo]
+    }
+}
+
+const rangeProblem = (from: string, to: string): string | undefined => {
+    if (!isValidDate(from) || !isValidDate(to)) return 'The range needs two dates'
+    if (from > to) return 'The range starts after it ends'
+    if (daysBetween(from, to) >= MAX_STATS_DAYS) return `The range may span ${MAX_STATS_DAYS} days at most`
+    return undefined
+}
 
 export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentProps) => {
     const channelObject = props.channelObject
@@ -26,6 +61,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     const theme = useTheme()
     const [, setRepaint] = useState(0)
     const [msgBox, setMsgBox] = useState<JSX.Element>(<></>)
+    const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null)
 
     // Dictionary
     const [searchText, setSearchText] = useState('')
@@ -39,11 +75,12 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     const [pinDate, setPinDate] = useState<string | undefined>(undefined)
     const [pinWord, setPinWord] = useState('')
 
-    // Statistics
-    const [statsFrom, setStatsFrom] = useState('')
-    const [statsTo, setStatsTo] = useState('')
+    // Statistics: a period; Custom uses the two dates
+    const [statsPeriod, setStatsPeriod] = useState<EStatsPeriod>(EStatsPeriod.LAST_30_DAYS)
+    const [customFrom, setCustomFrom] = useState('')
+    const [customTo, setCustomTo] = useState('')
 
-    // Settings: the form, from what the back last sent
+    // Settings: the dialog's form, from what the back last sent (undefined = the dialog is closed)
     const [form, setForm] = useState<IWordmasterSettings | undefined>(undefined)
 
     const sendCommand = (command: EWordmasterCommand, extra: Partial<IWordmasterRequest> = {}, write = false): void => {
@@ -65,6 +102,9 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     }
 
     const instanceId = channelObject?.instanceId
+    const today = data?.today ?? ''
+    const [statsFrom, statsTo] = today ? periodRange(statsPeriod, today, customFrom, customTo) : ['', '']
+    const statsProblem = today ? rangeProblem(statsFrom, statsTo) : undefined
 
     // A new instance: the overview (counts, settings, today, what the user may do).
     useEffect(() => {
@@ -72,22 +112,19 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId, data?.started])
 
-    // Each tab asks for its own data when it is shown.
+    // The calendar asks for its days when it is shown.
     useEffect(() => {
-        if (!data?.started || !instanceId) return
-        switch (data.tab) {
-            case EWordmasterTab.CALENDAR:
-                sendCommand(EWordmasterCommand.GET_CALENDAR)
-                break
-            case EWordmasterTab.STATISTICS:
-                sendCommand(EWordmasterCommand.GET_STATS, statsFrom && statsTo ? { from: statsFrom, to: statsTo } : {})
-                break
-            case EWordmasterTab.SETTINGS:
-                sendCommand(EWordmasterCommand.GET_SETTINGS)
-                break
-        }
+        if (data?.started && instanceId && data.tab === EWordmasterTab.CALENDAR) sendCommand(EWordmasterCommand.GET_CALENDAR)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId, data?.started, data?.tab])
+
+    // The statistics: again whenever the period (or a custom date) changes, once the range is valid.
+    useEffect(() => {
+        if (data?.started && instanceId && data.tab === EWordmasterTab.STATISTICS && today && !statsProblem) {
+            sendCommand(EWordmasterCommand.GET_STATS, { from: statsFrom, to: statsTo })
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [instanceId, data?.started, data?.tab, statsFrom, statsTo])
 
     // The page of words: again after every change of the dictionary (the counts come back with each one).
     useEffect(() => {
@@ -109,17 +146,6 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searchText])
 
-    // The statistics open on the last days, once the game's today is known.
-    useEffect(() => {
-        if (data?.today && !statsTo) {
-            setStatsTo(data.today)
-            setStatsFrom(addDays(data.today, -(STATS_DAYS - 1)))
-        }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [data?.today])
-
-    useEffect(() => { setForm(data?.settings) }, [data?.settings])
-
     // An export arrives as text: it is downloaded, then forgotten.
     useEffect(() => {
         if (data?.exportText === undefined) return
@@ -138,7 +164,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     useEffect(() => {
         const result = data?.importResult
         if (!result) return
-        const rejected = result.rejected.length === 0 ? '' : ` ${result.rejected.length} rejected (not a ${5}-letter word): ${result.rejected.slice(0, 20).join(', ')}${result.rejected.length > 20 ? '…' : ''}.`
+        const rejected = result.rejected.length === 0 ? '' : ` ${result.rejected.length} rejected (not a 5-letter word): ${result.rejected.slice(0, 20).join(', ')}${result.rejected.length > 20 ? '…' : ''}.`
         setMsgBox(MsgBoxOk('Import words', `${result.received} lines read, ${result.imported} words imported.${rejected}`, setMsgBox))
         data.importResult = undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -175,17 +201,22 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     // Not started: the common screen every extension shows (icon and name, what starting gives, a Start button).
     if (!data?.started) {
         return (
+            <>
+            <ChannelAppBar channelObject={channelObject} icon={<WordmasterTile color='primary' />} name='Wordmaster' />
             <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', height: `calc(100vh - ${containerTop}px - 8px)`, px: 4 }}>
-                <ChannelNotStarted icon={<WordmasterTile color='primary' />} name='Wordmaster' hint='Wordmaster not started. Start the channel to manage the dictionary, the calendar and the settings.' channelObject={props.channelObject} />
+                <ChannelNotStarted icon={<WordmasterTile color='primary' />} name='Wordmaster' hint='Wordmaster not started. Start the channel to manage the dictionary, the calendar and the settings.' channelObject={channelObject} />
             </Box>
+            </>
         )
     }
 
     const canWrite = data.canAdmin && !data.busy
+    const isFullscreen = channelObject.isFullscreen === true
     const baseUrl = `${(channelObject.clusterUrl ?? '').replace(/\/+$/, '')}/channel/${WORDMASTER_ROUTER_ALIAS}`
     const publicUrl = `${baseUrl}/`
     const apiUrl = `${baseUrl}${API_V1}`
     const openApiUrl = `${apiUrl}/openapi.json`
+    const docsUrl = `${apiUrl}${API_DOCS}/`
 
     const changeTab = (tab: EWordmasterTab): void => {
         data.tab = tab
@@ -198,12 +229,38 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
             .catch(() => channelObject.notify?.(channelObject.channelId, ENotifyLevel.WARNING, 'The clipboard is not available here'))
     }
 
+    const openUrl = (url: string): void => { window.open(url, '_blank', 'noopener,noreferrer') }
+
     const confirm = (title: string, message: string, onYes: () => void): void => {
         setMsgBox(MsgBoxYesNo(title, message, setMsgBox, (a: MsgBoxButtons) => { if (a === MsgBoxButtons.Yes) onYes() }))
     }
 
     const empty = (cols: number, text: string) => (
         <TableRow><TableCell colSpan={cols}><Typography variant='body2' sx={{ color: 'text.secondary' }}>{text}</Typography></TableCell></TableRow>
+    )
+
+    // ── Menu: the ⋮ in a tab, the hamburger and a drawer in full screen. Every item is always there, enabled or not ─
+    const closeMenu = (): void => setMenuAnchor(null)
+    // The form starts from the settings the overview (or the last save) brought.
+    const openSettings = (): void => setForm(data.settings)
+    const menuItems = <>
+        <MenuItem disabled={!data.canAdmin || !data.settings} data-testid='wordmaster-menu-settings' onClick={() => { closeMenu(); openSettings() }}>
+            <ListItemIcon><Settings fontSize='small' /></ListItemIcon>Settings
+        </MenuItem>
+        <MenuItem data-testid='wordmaster-menu-public' onClick={() => { closeMenu(); openUrl(publicUrl) }}>
+            <ListItemIcon><Launch fontSize='small' /></ListItemIcon>Public page
+        </MenuItem>
+        <MenuItem data-testid='wordmaster-menu-docs' onClick={() => { closeMenu(); openUrl(docsUrl) }}>
+            <ListItemIcon><Subject fontSize='small' /></ListItemIcon>API docs
+        </MenuItem>
+        <MenuItem disabled={!channelObject.exit} data-testid='wordmaster-menu-exit' onClick={() => { closeMenu(); channelObject.exit?.() }}>
+            <ListItemIcon><ExitToApp fontSize='small' /></ListItemIcon>Exit
+        </MenuItem>
+    </>
+    const menuButton = (
+        <IconButton size='small' data-testid='wordmaster-menu' aria-label='Wordmaster menu' onClick={e => setMenuAnchor(menuAnchor ? null : e.currentTarget)}>
+            {isFullscreen ? <MenuIcon fontSize='small' /> : <MoreVert fontSize='small' />}
+        </IconButton>
     )
 
     // ── Dictionary ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -222,7 +279,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
 
     const dictionaryTab = (
         <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }}>
                 <Typography variant='body2' sx={{ color: 'text.secondary', flex: 1 }}>
                     Every word a player may try. The solutions are the words the calendar draws from: one a day, never twice.
                 </Typography>
@@ -270,7 +327,6 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     )
 
     // ── Calendar ─────────────────────────────────────────────────────────────────────────────────────────────────
-    const today = data.today ?? ''
     const pinProblem = (): string | undefined => {
         if (!pinWord.trim()) return undefined
         return normalizeWord(pinWord) ? undefined : `'${pinWord.trim()}' is not a 5-letter word of the alphabet`
@@ -278,12 +334,9 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
 
     const calendarTab = (
         <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant='body2' sx={{ color: 'text.secondary', flex: 1 }}>
-                    The word of each day, from {CALENDAR_DAYS} days ago to {CALENDAR_DAYS} days ahead. A day's word is drawn when the day comes, unless an admin fixes it before; today and the past never change.
-                </Typography>
-                <Button variant='outlined' size='small' startIcon={<Refresh />} onClick={() => sendCommand(EWordmasterCommand.GET_CALENDAR)} data-testid='wordmaster-calendar-refresh'>Refresh</Button>
-            </Box>
+            <Typography variant='body2' sx={{ color: 'text.secondary', mr: 1 }}>
+                The word of each day, from {CALENDAR_DAYS} days ago to {CALENDAR_DAYS} days ahead. A day's word is drawn when the day comes, unless an admin fixes it before; today and the past never change.
+            </Typography>
             <TableToolbar title='Calendar' shown={calendar.shown.length} total={calendarRows.length} filter={calendar.filter} onFilter={calendar.setFilter} placeholder='Filter days…' testId='wordmaster-calendar-toolbar'
                 detail={today ? `Today is ${today}, game #${gameNumber(data.settings?.startDate ?? today, today)}` : undefined} />
             <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, mr: 1 }}>
@@ -320,28 +373,37 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     )
 
     // ── Statistics ───────────────────────────────────────────────────────────────────────────────────────────────
-    const statsProblem = (): string | undefined => {
-        if (!isValidDate(statsFrom) || !isValidDate(statsTo)) return 'The range needs two dates'
-        if (statsFrom > statsTo) return 'The range starts after it ends'
-        if (daysBetween(statsFrom, statsTo) >= MAX_STATS_DAYS) return `The range may span ${MAX_STATS_DAYS} days at most`
-        return undefined
+    const changePeriod = (period: EStatsPeriod): void => {
+        // Custom starts from the range that was shown, so that only the date that matters has to be changed.
+        if (period === EStatsPeriod.CUSTOM && today) {
+            setCustomFrom(statsFrom)
+            setCustomTo(statsTo)
+        }
+        setStatsPeriod(period)
     }
     const statsRows = data.stats ?? []
     const totals = statsRows.reduce((t, s) => ({ started: t.started + s.started, finished: t.finished + s.finished, won: t.won + s.won }), { started: 0, finished: 0, won: 0 })
     const chartRows = [...statsRows].sort((a, b) => a.date.localeCompare(b.date))
     const percent = (part: number, whole: number): string => whole === 0 ? '—' : `${Math.round(100 * part / whole)}%`
+    const custom = statsPeriod === EStatsPeriod.CUSTOM
+    const dateFieldSx = { width: 150, '& .MuiInputBase-input': { fontSize: 13, py: 0.75 }, '& input::-webkit-calendar-picker-indicator': { filter: theme.palette.mode === 'dark' ? 'invert(1)' : 'none' } }
 
     const statisticsTab = (
         <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant='body2' sx={{ color: 'text.secondary', flex: 1 }}>
-                    Anonymous counters per day: games started (first guess), finished (won or out of attempts) and won, and in how many attempts.
-                </Typography>
-                <TextField size='small' type='date' label='From' value={statsFrom} onChange={e => setStatsFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} data-testid='wordmaster-stats-from' />
-                <TextField size='small' type='date' label='To' value={statsTo} onChange={e => setStatsTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} data-testid='wordmaster-stats-to' />
-                <Tooltip title={statsProblem() ?? ''}><span>
-                    <Button variant='outlined' size='small' startIcon={<Refresh />} disabled={statsProblem() !== undefined} onClick={() => sendCommand(EWordmasterCommand.GET_STATS, { from: statsFrom, to: statsTo })} data-testid='wordmaster-stats-refresh'>Refresh</Button>
-                </span></Tooltip>
+            <Typography variant='body2' sx={{ color: 'text.secondary', mr: 1 }}>
+                Anonymous counters per day: games started (first guess), finished (won or out of attempts) and won, and in how many attempts. Days in the game's time zone.
+            </Typography>
+            {/* Fixed row: the custom dates are always there, enabled only with Custom; a bad range says why below. */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }}>
+                <Select size='small' value={statsPeriod} onChange={e => changePeriod(e.target.value as EStatsPeriod)} sx={{ width: 170, fontSize: 13 }} data-testid='wordmaster-stats-period'>
+                    {Object.values(EStatsPeriod).map(p => <MenuItem key={p} value={p}>{PERIOD_LABEL[p]}</MenuItem>)}
+                </Select>
+                <TextField size='small' type='date' value={custom ? customFrom : statsFrom} disabled={!custom} onChange={e => setCustomFrom(e.target.value)}
+                    sx={dateFieldSx} slotProps={{ htmlInput: { 'aria-label': 'From', 'data-testid': 'wordmaster-stats-from' } }} />
+                <Typography variant='body2' sx={{ color: 'text.secondary' }}>to</Typography>
+                <TextField size='small' type='date' value={custom ? customTo : statsTo} disabled={!custom} onChange={e => setCustomTo(e.target.value)}
+                    sx={dateFieldSx} slotProps={{ htmlInput: { 'aria-label': 'To', 'data-testid': 'wordmaster-stats-to' } }} />
+                <Typography variant='body2' sx={{ color: 'error.main', flex: 1 }} data-testid='wordmaster-stats-error'>{statsProblem ?? ''}</Typography>
             </Box>
             <Box sx={{ height: 240, flexShrink: 0, mr: 1 }} data-testid='wordmaster-stats-chart'>
                 <ResponsiveContainer width='100%' height='100%'>
@@ -386,83 +448,98 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
         </Box>
     )
 
-    // ── Settings ─────────────────────────────────────────────────────────────────────────────────────────────────
+    // ── Settings (dialog) ────────────────────────────────────────────────────────────────────────────────────────
     const saved = data.settings
     const formProblem = form ? settingsProblem(form) : undefined
     const formChanged = form !== undefined && saved !== undefined && JSON.stringify(form) !== JSON.stringify(saved)
     const setField = (patch: Partial<IWordmasterSettings>): void => { if (form) setForm({ ...form, ...patch }) }
     const urlRow = (label: string, url: string, testId: string) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant='body2' sx={{ width: 140, color: 'text.secondary' }}>{label}</Typography>
-            <Typography variant='body2' sx={{ ...cellText, fontFamily: 'monospace', flex: 1 }} data-testid={testId}>{url}</Typography>
+            <Typography variant='body2' sx={{ width: 100, flexShrink: 0, color: 'text.secondary' }}>{label}</Typography>
+            <Typography variant='body2' sx={{ ...cellText, fontFamily: 'monospace', fontSize: 12, flex: 1 }} data-testid={testId}>{url}</Typography>
             <Tooltip title='Copy'><IconButton size='small' onClick={() => copy(url)}><ContentCopy fontSize='small' /></IconButton></Tooltip>
-            <Tooltip title='Open'><IconButton size='small' component='a' href={url} target='_blank' rel='noopener noreferrer'><Launch fontSize='small' /></IconButton></Tooltip>
+            <Tooltip title='Open'><IconButton size='small' onClick={() => openUrl(url)}><Launch fontSize='small' /></IconButton></Tooltip>
         </Box>
     )
-
-    const settingsTab = (
-        <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 2, overflowY: 'auto', pr: 1, maxWidth: 760 }}>
-            <Typography variant='body2' sx={{ color: 'text.secondary' }}>
-                How the public game behaves. The page and the API need no login: anyone with the URL can play.
-            </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                {urlRow('Public page', publicUrl, 'wordmaster-url-page')}
-                {urlRow('API', apiUrl, 'wordmaster-url-api')}
-                {urlRow('OpenAPI', openApiUrl, 'wordmaster-url-openapi')}
-            </Box>
-            <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.publicEnabled ?? false} disabled={!canWrite} onChange={(_e, v) => setField({ publicEnabled: v })} data-testid='wordmaster-settings-enabled' />}
-                label='Public game enabled (off: the page and the API answer that the game is closed)' />
-            <TextField size='small' label='Page title' value={form?.pageTitle ?? ''} disabled={!canWrite} onChange={e => setField({ pageTitle: e.target.value })} data-testid='wordmaster-settings-title' />
-            <TextField size='small' label='Time zone (IANA)' value={form?.timeZone ?? ''} disabled={!canWrite} onChange={e => setField({ timeZone: e.target.value })}
-                helperText='When the day changes for every player, e.g. Europe/Madrid' data-testid='wordmaster-settings-timezone' />
-            <Alert severity='warning' sx={{ visibility: form && saved && form.timeZone !== saved.timeZone ? 'visible' : 'hidden' }}>
-                Changing the time zone moves the moment the day changes: players may see today's game end early, or a day twice.
-            </Alert>
-            <TextField size='small' type='date' label='Date of game #1' value={form?.startDate ?? ''} disabled={!canWrite} onChange={e => setField({ startDate: e.target.value })}
-                slotProps={{ inputLabel: { shrink: true } }} helperText='The game numbers count from this day' data-testid='wordmaster-settings-start' />
-            <Alert severity='warning' sx={{ visibility: form && saved && form.startDate !== saved.startDate ? 'visible' : 'hidden' }}>
-                Changing the first day renumbers every game, the ones already played and shared too.
-            </Alert>
-            <TextField size='small' type='number' label='Requests per minute per player' value={form?.rateLimitPerMinute ?? ''} disabled={!canWrite}
-                onChange={e => setField({ rateLimitPerMinute: Number(e.target.value) })} helperText='Above it, the API answers 429 for the rest of the minute' data-testid='wordmaster-settings-ratelimit' />
-            <Typography variant='body2' sx={{ color: 'error.main', minHeight: 20 }} data-testid='wordmaster-settings-error'>{formChanged ? formProblem ?? '' : ''}</Typography>
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-                <Button variant='outlined' size='small' disabled={!formChanged || data.busy} onClick={() => setForm(saved)} data-testid='wordmaster-settings-undo'>Undo changes</Button>
-                <Button variant='contained' size='small' startIcon={<Save />} disabled={!canWrite || !formChanged || formProblem !== undefined}
-                    onClick={() => sendCommand(EWordmasterCommand.SET_SETTINGS, { settings: form }, true)} data-testid='wordmaster-settings-save'>Save</Button>
-            </Box>
-        </Box>
-    )
+    const saveSettings = (): void => {
+        sendCommand(EWordmasterCommand.SET_SETTINGS, { settings: form }, true)
+        setForm(undefined)
+    }
 
     const tabs: Record<EWordmasterTab, JSX.Element> = {
         [EWordmasterTab.DICTIONARY]: dictionaryTab,
         [EWordmasterTab.CALENDAR]: calendarTab,
-        [EWordmasterTab.STATISTICS]: statisticsTab,
-        [EWordmasterTab.SETTINGS]: settingsTab
+        [EWordmasterTab.STATISTICS]: statisticsTab
     }
 
     return (
+        <>
+        {/* In full screen the core hides its tab bar: the common bar says what this is and where (nothing otherwise). */}
+        <ChannelAppBar channelObject={channelObject} icon={<WordmasterTile color='primary' />} name='Wordmaster' />
         <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', height: `calc(100vh - ${containerTop}px - 8px)`, p: 2, pr: 1, gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }}>
-                <WordmasterTile color='primary' />
-                <Typography variant='h6'>Wordmaster</Typography>
+                {/* full screen: the hamburger first; in a tab, the ⋮ at the far right */}
+                {isFullscreen ? menuButton : null}
                 <Chip size='small' label={`${data.counts?.words ?? 0} words`} data-testid='wordmaster-count-words' />
                 <Chip size='small' label={`${data.counts?.solutions ?? 0} solutions`} data-testid='wordmaster-count-solutions' />
                 <Chip size='small' color={data.settings?.publicEnabled ? 'success' : 'default'} label={data.settings?.publicEnabled ? 'Public' : 'Closed'} data-testid='wordmaster-public-state' />
                 <Box sx={{ flex: 1 }} />
                 <Typography variant='body2' sx={{ color: 'text.secondary', visibility: data.canAdmin ? 'hidden' : 'visible' }}>Read only</Typography>
-                <Button size='small' startIcon={<Launch />} component='a' href={publicUrl} target='_blank' rel='noopener noreferrer' data-testid='wordmaster-open-public'>Public page</Button>
+                {isFullscreen ? null : menuButton}
             </Box>
             <Tabs value={data.tab} onChange={(_e, v: EWordmasterTab) => changeTab(v)} sx={{ minHeight: 40, mr: 1 }}>
                 <Tab value={EWordmasterTab.DICTIONARY} label='Dictionary' icon={<Description fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-dictionary' />
                 <Tab value={EWordmasterTab.CALENDAR} label='Calendar' icon={<Schedule fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-calendar' />
                 <Tab value={EWordmasterTab.STATISTICS} label='Statistics' icon={<BarChartIcon fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-statistics' />
-                <Tab value={EWordmasterTab.SETTINGS} label='Settings' icon={<Settings fontSize='small' />} iconPosition='start' sx={{ minHeight: 40 }} data-testid='wordmaster-tab-settings' />
             </Tabs>
-            {tabs[data.tab]}
+            {tabs[data.tab] ?? dictionaryTab}
 
-            <Dialog open={importOpen} onClose={() => setImportOpen(false)} maxWidth={false} slotProps={{ paper: { sx: { width: 640, height: 560 } } }}>
-                <DialogTitle>Import words</DialogTitle>
+            {isFullscreen
+                ? <Drawer anchor='left' open={Boolean(menuAnchor)} onClose={closeMenu} sx={{ '& .MuiDrawer-paper': { mt: '64px', height: 'calc(100% - 64px)', width: 260 } }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                        <MenuList sx={{ flex: 1 }}>{menuItems}</MenuList>
+                        <Typography variant='caption' sx={{ px: 1, pb: 0.5, color: 'text.disabled', fontSize: 10, fontWeight: 100 }}>
+                            {channelObject.kwirthVersion ? `Kwirth v${channelObject.kwirthVersion}` : ''}
+                        </Typography>
+                    </Box>
+                  </Drawer>
+                : <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu}>{menuItems}</Menu>
+            }
+
+            <KwirthDialog open={form !== undefined} kind={EDialogKind.SAVE} title='Wordmaster settings' width='auto' height='auto' onClose={() => setForm(undefined)}
+                dirty={formChanged} onSave={saveSettings} saveDisabled={!canWrite || !formChanged || formProblem !== undefined}
+                error={formChanged ? formProblem : undefined} testId='wordmaster-settings-dialog'>
+                <DialogContent dividers sx={{ width: SETTINGS_WIDTH, height: SETTINGS_HEIGHT, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <Typography variant='body2' sx={{ color: 'text.secondary' }}>
+                        How the public game behaves. The page and the API need no login: anyone with the URL can play.
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                        {urlRow('Public page', publicUrl, 'wordmaster-url-page')}
+                        {urlRow('API', apiUrl, 'wordmaster-url-api')}
+                        {urlRow('OpenAPI', openApiUrl, 'wordmaster-url-openapi')}
+                        {urlRow('API docs', docsUrl, 'wordmaster-url-docs')}
+                    </Box>
+                    <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.publicEnabled ?? false} onChange={(_e, v) => setField({ publicEnabled: v })} data-testid='wordmaster-settings-enabled' />}
+                        label='Public game enabled (off: the page and the API answer that the game is closed)' />
+                    <TextField size='small' label='Page title' value={form?.pageTitle ?? ''} onChange={e => setField({ pageTitle: e.target.value })} data-testid='wordmaster-settings-title' />
+                    <TextField size='small' label='Time zone (IANA)' value={form?.timeZone ?? ''} onChange={e => setField({ timeZone: e.target.value })}
+                        helperText='When the day changes for every player, e.g. Europe/Madrid' data-testid='wordmaster-settings-timezone' />
+                    <Alert severity='warning' sx={{ py: 0, visibility: form && saved && form.timeZone !== saved.timeZone ? 'visible' : 'hidden' }}>
+                        Changing the time zone moves the moment the day changes: players may see today's game end early, or a day twice.
+                    </Alert>
+                    <TextField size='small' type='date' label='Date of game #1' value={form?.startDate ?? ''} onChange={e => setField({ startDate: e.target.value })}
+                        sx={{ '& input::-webkit-calendar-picker-indicator': { filter: theme.palette.mode === 'dark' ? 'invert(1)' : 'none' } }}
+                        slotProps={{ inputLabel: { shrink: true } }} helperText='The game numbers count from this day' data-testid='wordmaster-settings-start' />
+                    <Alert severity='warning' sx={{ py: 0, visibility: form && saved && form.startDate !== saved.startDate ? 'visible' : 'hidden' }}>
+                        Changing the first day renumbers every game, the ones already played and shared too.
+                    </Alert>
+                    <TextField size='small' type='number' label='Requests per minute per player' value={form?.rateLimitPerMinute ?? ''}
+                        onChange={e => setField({ rateLimitPerMinute: Number(e.target.value) })} helperText='Above it, the API answers 429 for the rest of the minute' data-testid='wordmaster-settings-ratelimit' />
+                </DialogContent>
+            </KwirthDialog>
+
+            <KwirthDialog open={importOpen} kind={EDialogKind.ACTION} title='Import words' width={640} height={560} onClose={() => setImportOpen(false)}
+                actionLabel='Import' actionDisabled={!importText.trim() || !canWrite} onAction={doImport} testId='wordmaster-import-dialog'>
                 <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                     <Typography variant='body2' sx={{ color: 'text.secondary' }}>
                         One word per line, with its accents (they are shown in the link to the RAE). Lines that are not a 5-letter word of the Spanish alphabet are rejected; a word already there is kept.
@@ -476,29 +553,22 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                     <FormControlLabel sx={{ ml: 0 }} control={<Checkbox checked={importAsSolutions} onChange={(_e, v) => setImportAsSolutions(v)} data-testid='wordmaster-import-solutions' />}
                         label='Import them as solutions (otherwise, only as valid guesses)' />
                 </DialogContent>
-                <DialogActions>
-                    <Button variant='contained' disabled={!importText.trim() || !canWrite} onClick={doImport} data-testid='wordmaster-import-ok'>Import</Button>
-                    <Button onClick={() => setImportOpen(false)}>Cancel</Button>
-                </DialogActions>
-            </Dialog>
+            </KwirthDialog>
 
-            <Dialog open={pinDate !== undefined} onClose={() => setPinDate(undefined)} maxWidth={false} slotProps={{ paper: { sx: { width: 480, height: 300 } } }}>
-                <DialogTitle>{`Word of ${pinDate ?? ''} (game #${pinDate && data.settings ? gameNumber(data.settings.startDate, pinDate) : ''})`}</DialogTitle>
+            <KwirthDialog open={pinDate !== undefined} kind={EDialogKind.ACTION} title={`Word of ${pinDate ?? ''} (game #${pinDate && data.settings ? gameNumber(data.settings.startDate, pinDate) : ''})`}
+                width={480} height={280} onClose={() => setPinDate(undefined)} actionLabel='Save' error={pinProblem()}
+                actionDisabled={!canWrite || !pinWord.trim() || pinProblem() !== undefined}
+                onAction={() => { sendCommand(EWordmasterCommand.PIN_DAY, { date: pinDate, word: pinWord.trim() }, true); setPinDate(undefined) }} testId='wordmaster-pin-dialog'>
                 <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                     <Typography variant='body2' sx={{ color: 'text.secondary' }}>
                         It must be a solution of the dictionary that is no other day's word.
                     </Typography>
                     <TextField size='small' label='Word' value={pinWord} onChange={e => setPinWord(e.target.value)} autoFocus data-testid='wordmaster-pin-word' />
                 </DialogContent>
-                <Typography variant='body2' sx={{ color: 'error.main', px: 3, minHeight: 20 }}>{pinProblem() ?? ''}</Typography>
-                <DialogActions>
-                    <Button variant='contained' disabled={!canWrite || !pinWord.trim() || pinProblem() !== undefined}
-                        onClick={() => { sendCommand(EWordmasterCommand.PIN_DAY, { date: pinDate, word: pinWord.trim() }, true); setPinDate(undefined) }} data-testid='wordmaster-pin-ok'>Save</Button>
-                    <Button onClick={() => setPinDate(undefined)}>Cancel</Button>
-                </DialogActions>
-            </Dialog>
+            </KwirthDialog>
 
             {msgBox}
         </Box>
+        </>
     )
 }

@@ -11,7 +11,9 @@ import { getSettings, saveSettings } from '../src/back/db/SettingsRepository'
 import { forgetSettings } from '../src/back/api/Answers'
 import { buildDelegatingRouter, buildRouter, registerRouter } from '../src/back/api/Router'
 import { todayIn } from '../src/common/Days'
-import { API_V1, EApiError, WORDMASTER_ROUTER_ALIAS } from '../src/common/WordmasterTypes'
+import { API_DOCS, API_V1, EApiError, SWAGGER_UI_DCE, WORDMASTER_ROUTER_ALIAS } from '../src/common/WordmasterTypes'
+import { DCE_REGISTRY, EDceState } from '@kwirthmagnify/kwirth-common'
+import type { ISwaggerUiOptions } from '@kwirthmagnify/kwirth-dce-swagger-ui'
 
 /*
     The router over real HTTP, mounted the way the core mounts it (<root>/channel/<alias>, no authentication), with
@@ -73,6 +75,36 @@ test('openapi: the contract, with this server', async () => {
     assert.equal(doc.openapi, '3.0.3')
     assert.equal(doc.servers[0].url, `/channel/${WORDMASTER_ROUTER_ALIAS}${API_V1}`)
     assert.deepEqual(Object.keys(doc.paths), ['/today', '/guess', '/solution/{date}'])
+})
+
+test('docs: without the swagger-ui DCE, a page that says so and links the document', async () => {
+    const res = await fetch(`${base}${API_V1}${API_DOCS}`)
+    assert.equal(res.status, 503)
+    assert.match(res.headers.get('content-type') ?? '', /^text\/html/)
+    const html = await res.text()
+    assert.match(html, /swagger-ui/)
+    assert.ok(html.includes(`href="/channel/${WORDMASTER_ROUTER_ALIAS}${API_V1}/openapi.json"`))
+})
+
+test('docs: with the swagger-ui DCE loaded, its handler answers, pointed at the document', async () => {
+    const registry = globalThis as unknown as Record<string, unknown>
+    const previous = registry[DCE_REGISTRY]
+    let seen: ISwaggerUiOptions | undefined
+    registry[DCE_REGISTRY] = {
+        [SWAGGER_UI_DCE]: {
+            state: EDceState.LOADED,
+            instance: { id: SWAGGER_UI_DCE, swaggerUiVersion: '5.0.0', handler: (options: ISwaggerUiOptions) => (_req: unknown, res: { send: (t: string) => void }) => { seen = options; res.send('swagger page') } }
+        }
+    }
+    try {
+        const res = await fetch(`${base}${API_V1}${API_DOCS}/`)
+        assert.equal(res.status, 200)
+        assert.equal(await res.text(), 'swagger page')
+        assert.deepEqual(seen, { specUrl: '../openapi.json', title: 'Wordmaster API' })
+    }
+    finally {
+        registry[DCE_REGISTRY] = previous
+    }
 })
 
 test('rate limit: past the limit of the settings, 429 (RF14)', async () => {

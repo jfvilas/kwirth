@@ -1,11 +1,21 @@
 import { ICalendarDay, IDailyStats, IImportResult, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
 
-// The console's tabs; the value is what MUI Tabs carries.
+// The console's tabs; the value is what MUI Tabs carries. The settings are a dialog (the ⋮ menu), not a tab.
 export enum EWordmasterTab {
     DICTIONARY = 'dictionary',
     CALENDAR = 'calendar',
-    STATISTICS = 'statistics',
-    SETTINGS = 'settings'
+    STATISTICS = 'statistics'
+}
+
+// The periods the statistics offer, counted back from the game's today (its time zone).
+export enum EStatsPeriod {
+    LAST_7_DAYS = 'last7days',
+    LAST_30_DAYS = 'last30days',
+    LAST_90_DAYS = 'last90days',
+    THIS_MONTH = 'thismonth',
+    LAST_MONTH = 'lastmonth',
+    THIS_YEAR = 'thisyear',
+    CUSTOM = 'custom'
 }
 
 export interface IWordmasterData {

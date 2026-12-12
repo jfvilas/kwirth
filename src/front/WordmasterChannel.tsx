@@ -17,7 +17,7 @@ export class WordmasterChannel implements IChannel {
         accessString: true,     // every command carries it: without it the core drops the command silently
         clusterUrl: true,       // the public page's and the API's URLs are built on it
         clusterInfo: false,
-        exit: false,
+        exit: true,             // the core wires channelObject.exit(): "Exit" in the ⋮ menu / the fullscreen drawer
         frontChannels: false,
         backChannels: false,
         metrics: false,
