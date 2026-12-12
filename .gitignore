@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+*.js.map
+
+# Test artifacts
+tests/.out/
+coverage/
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+
+# Output of one test or e2e run
+*.log
+
+*.tgz
+docs/npm/

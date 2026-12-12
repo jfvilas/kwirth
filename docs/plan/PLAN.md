@@ -32,6 +32,91 @@ tests/        unitarios (node:test + c8)
 e2e/          Playwright: jugador y admin
 ```
 
+## Tipos nuevos de F0–F2 (a validar ANTES de programar)
+
+Todos en `src/common/WordmasterTypes.ts`: cruzan del back a la página pública, a la consola de admin y a los tests.
+
+```ts
+export const WORD_LENGTH = 5
+export const MAX_ATTEMPTS = 6
+export const WORDMASTER_ROUTER_ALIAS = 'wordmaster'     // <root>/channel/wordmaster
+export const API_V1 = '/api/v1'
+
+// Resultado de una letra (PRD §5)
+export enum EHint { CORRECT = 'correct', PRESENT = 'present', ABSENT = 'absent' }
+
+// Por qué no se acepta un intento. Un intento rechazado NO gasta intento (RF4)
+export enum EGuessRejection {
+    LENGTH = 'length',              // no tiene 5 letras
+    ALPHABET = 'alphabet',          // lleva algo que no es una de las 27 letras (tras normalizar)
+    NOT_A_WORD = 'not-a-word'       // no está en «intentos válidos»
+}
+
+// Errores de la API pública (cuerpo de cualquier 4xx/5xx)
+export enum EApiError {
+    BAD_REQUEST = 'bad-request',        // 400: cuerpo mal formado, más de 6 intentos, intentos después de acertar
+    FORBIDDEN = 'forbidden',            // 403: pedir la solución de hoy o del futuro (RF12)
+    NOT_FOUND = 'not-found',            // 404: ruta o día que no existe
+    DAY_OVER = 'day-over',              // 409: el intento es de un día que ya no es hoy
+    RATE_LIMITED = 'rate-limited',      // 429
+    DISABLED = 'disabled',              // 503: juego público apagado (RF18)
+    NOT_READY = 'not-ready'             // 503: no hay soluciones con las que asignar el día
+}
+export interface IApiErrorBody { error: EApiError, message: string }
+
+// GET /api/v1/today (RF10). Nunca la palabra
+export interface IToday { date: string /* YYYY-MM-DD */, number: number, length: number, maxAttempts: number }
+
+/*  POST /api/v1/guess (RF11). El back NO guarda partidas (D6): el navegador manda TODOS los intentos de su
+    partida, el nuevo el último, y el back los rejuega. Así sabe si es el 6.º o si ya había acertado, sin
+    sesión. El `date` ata la partida a su día: si ya no es hoy, 409 DAY_OVER. */
+export interface IGuessRequest { date: string, guesses: string[] }
+export interface IGuessResponse {
+    accepted: boolean
+    rejection?: EGuessRejection     // accepted = false
+    hints?: EHint[]                 // del último intento, cuando se acepta
+    over: boolean                   // acierto o 6.º intento
+    won: boolean
+    solution?: IRevealedWord        // solo cuando over = true (D4)
+}
+
+// Una solución ya revelable: al terminar la partida o de un día pasado (RF12)
+export interface IRevealedWord { date: string, number: number, word: string /* normalizada */, display: string /* con tildes (D15) */, raeUrl: string }
+
+// Ajustes (RF18), una fila en Postgres
+export interface IWordmasterSettings {
+    timeZone: string                // IANA, por defecto 'Europe/Madrid' (D2)
+    startDate: string               // YYYY-MM-DD de la partida #1
+    pageTitle: string
+    publicEnabled: boolean
+    rateLimitPerMinute: number      // por IP (RF14); por defecto 60
+}
+
+// Palabra del diccionario (RF15). F5 le añadirá el estado de la comprobación DLE
+export interface IWordmasterWord { word: string, display: string, isSolution: boolean }
+
+// Un día del calendario (RF16, D5)
+export interface ICalendarDay { date: string, number: number, word: string, display: string, pinned: boolean /* fijado por el admin */ }
+
+// Estadísticas agregadas de un día (RF17, D6)
+export interface IDailyStats {
+    date: string
+    started: number                 // 1.er intento aceptado
+    finished: number                // acierto o 6.º intento
+    won: number
+    distribution: number[]          // [i] = aciertos en i+1 intentos (longitud MAX_ATTEMPTS)
+}
+
+// Scopes de la consola (como iria-demo): VIEW ve, ADMIN cambia. 'admin' global de Kwirth por encima
+export enum EWordmasterScope { VIEW = 'wordmaster$view', ADMIN = 'wordmaster$admin' }
+```
+
+Funciones puras (no son tipos, para que se vea el contrato): `normalizeWord(raw: string): string | undefined`
+(D3) y `scoreGuess(guess: string, solution: string): EHint[]` (D1).
+
+Se **borran** los tipos de canal de pods que genera el scaffolder (`IWordmasterData.messages`, `IAsset`…). Los
+mensajes de canal de la consola (comandos y respuestas) son de F4 y se validarán en F4.
+
 ## Fases
 
 ### F0 — Esqueleto que arranca

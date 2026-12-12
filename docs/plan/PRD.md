@@ -3,7 +3,7 @@
 > Documento de definición de producto. **Previo al diseño técnico**: describe qué tiene que pasar y por qué,
 > no cómo se implementa. El desglose en fases y streams vivirá en `PLAN.md`, junto a este documento.
 >
-> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). Abierto: P3 (§11).
+> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). Sin abiertos.
 >
 > Plugin **OSS de jfvilas**: scope `@jfvilas`, licencia MIT, repo `github.com/jfvilas/kwirth`
 > (`plugins/wordmaster`). Repo anidado propio, rama `master`, gitignorado en el core.
@@ -279,8 +279,7 @@ no cambia.
   limitado*. El anfitrión puede cambiarlos. Si no propone una palabra válida a tiempo, **pierde su turno, no
   juega esa ronda, sigue en la sala** y propone el siguiente del orden.
 - **D20 — Modos de juego**, que elige el anfitrión al crear la sala (respuesta del usuario a P2: son modos de
-  juego, no de puntuación, y de momento estos cuatro). ⚠️ *La definición exacta de cada uno es una
-  propuesta, pendiente de confirmar (P3).*
+  juego, no de puntuación, y de momento estos cuatro). Definición de cada uno confirmada (P3).
 
   | Modo | Cuándo se juega | Quién gana la ronda |
   |---|---|---|
@@ -319,4 +318,4 @@ no cambia.
 
 - ~~P1~~ — cerrado en D19 (turnos con tiempo limitado).
 - ~~P2~~ — cerrado en D20 (son modos de juego; de momento, cuatro).
-- **P3** — Confirmar cómo se gana en cada modo de D20 (tabla).
+- ~~P3~~ — confirmada la tabla de D20 tal cual (2026-12-12).
