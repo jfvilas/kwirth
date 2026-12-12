@@ -2,7 +2,7 @@
   "id": "asteroids",
   "displayName": "Asteroids",
   "publisher": "@jfvilas",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "tags": [
     "game",
     "arcade"
@@ -27,7 +27,7 @@
   "dependencies": {
     "@kwirthmagnify/kwirth-common": "^0.5.76",
     "@kwirthmagnify/kwirth-common-back": "^0.6.18",
-    "@kwirthmagnify/kwirth-common-front": "^0.5.75"
+    "@kwirthmagnify/kwirth-common-front": "^0.5.94"
   },
   "devDependencies": {
     "@mui/icons-material": "9.5.0",

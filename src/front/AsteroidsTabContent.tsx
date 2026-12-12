@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { AppBar, Box, Button, Chip, Divider, Paper, Stack, Toolbar, Typography } from '@mui/material'
-import { ChannelNotStarted, IContentProps, HelpButton as _HelpButton, pluginDocsUrl as _pluginDocsUrl } from '@kwirthmagnify/kwirth-common-front'
+import { Box, Button, Chip, Divider, Paper, Stack, Typography } from '@mui/material'
+import { ChannelAppBar, ChannelNotStarted,IContentProps, HelpButton as _HelpButton, pluginDocsUrl as _pluginDocsUrl } from '@kwirthmagnify/kwirth-common-front'
 import { ENotifyLevel } from '@kwirthmagnify/kwirth-common'
 import { GameStatus } from './core'
 import { IAsteroidsData } from './AsteroidsData'
@@ -320,30 +320,14 @@ export const AsteroidsTabContent: React.FC<IContentProps> = (props: IContentProp
     const press = (control: 'turn' | 'thrust' | 'fire' | 'hyperspace' | 'start', value: number) =>
         () => inputRef.current.setVirtual(control, value)
 
-    // Set by the core: the channel in full screen, without the product's tab bar.
-    const isFullscreen = (props.channelObject as unknown as { isFullscreen?: boolean }).isFullscreen === true
-
     return (
         <>
         {/*
-            In full screen the tab bar disappears, and with it the only thing that said what
-            this is and which cluster it is connected to. This bar brings it back: the brand, the channel and the
-            cluster. It goes OUTSIDE the Box that measures its own height, so the game keeps filling what
-            is left without having to subtract anything by hand.
+            In full screen the tab bar disappears, and with it what this is and which cluster it is connected to:
+            the common bar (common-front ChannelAppBar) brings it back, and draws nothing outside full screen. It goes
+            OUTSIDE the Box that measures its own height, so the game keeps filling what is left.
         */}
-        {isFullscreen && (
-            <AppBar position='sticky' color='default' elevation={1} sx={{ zIndex: 1300 }}>
-                <Toolbar sx={{ gap: 1.5 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center' }}>{AsteroidsIcon}</Box>
-                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-                        <Typography variant='h6' sx={{ fontWeight: 700 }}>Asteroids</Typography>
-                        {props.channelObject.clusterName && <Typography variant='subtitle1' sx={{ fontWeight: 600, color: 'text.secondary' }}>· {props.channelObject.clusterName}</Typography>}
-                    </Box>
-                    <Box sx={{ flex: 1 }} />
-                    {props.channelObject.clusterUrl && <Typography variant='caption' color='text.secondary'>{props.channelObject.clusterUrl}</Typography>}
-                </Toolbar>
-            </AppBar>
-        )}
+        <ChannelAppBar channelObject={props.channelObject} icon={AsteroidsIcon} name='Asteroids' />
         <Box
             ref={containerRef}
             tabIndex={0}
