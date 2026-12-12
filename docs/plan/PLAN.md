@@ -369,6 +369,22 @@ Consola: `EWordmasterTab.ROOMS = 'rooms'`.
 
 ## Estado
 
+**2026-12-12 — F7 preparada y PARADA EN EL GATE (no publicado nada).** Me pediste seguir con F7 sin pararme, pero
+publicar en npm y subir al repo público no se deshace, y antes hay cosas tuyas sin validar (tipos de F5 y F6, P5,
+P6 y las decisiones de F6). Hecho: README completo (qué es, requisitos, consola, ajustes, DLE, party, API con
+`curl`, licencias), descripción del paquete, licencia MIT en `package.json`, y el build copia `README.md` y
+`assets/rla-es/` a `dist/`. Sin guía aparte en `docs/`: el README es la guía (evito dos textos que diverjan).
+Pendiente tras tu QA, en este orden:
+1. `npm run build` (para el watch: lo reinicias tú después) y revisar `dist/` (README, `rla-es/`, `package.json`
+   con nombre `@jfvilas/kwirth-plugin-wordmaster` y `license`).
+2. `cd dist && npm publish --access public --userconfig ~/.npmrc-jfvilas`; esperar el GET 200 del `.tgz`.
+3. En `~/github/jfvilas/kwirth`: `git subtree pull --prefix plugins/wordmaster ~/github/kwirth/plugins/wordmaster master -m "Merge plugin/wordmaster 0.1.0"`
+   (es nuevo: `subtree add` en vez de `pull`).
+4. Entrada en `manifest.json` (la primera): `{"extensionType":"plugin","id":"wordmaster","version":"0.1.0",
+   "tags":["game"],"name":"Wordmaster","url":"https://registry.npmjs.org/@jfvilas/kwirth-plugin-wordmaster/-/kwirth-plugin-wordmaster-0.1.0.tgz",
+   "description":<la de package.json>,"icon":<el de package.json>,"website":"https://github.com/jfvilas/kwirth/tree/master/plugins/wordmaster"}`;
+   commit «manifest: wordmaster 0.1.0», tag `plugin/wordmaster@0.1.0`, push de master y del tag.
+
 **2026-12-12 — F6 hecha (pendiente de tu validación: tipos arriba y decisiones de diseño aquí).**
 101 tests unitarios en verde (`party.test.ts`: motor puro — modos, desempates, turno perdido, ventana, quitar,
 cancelar, D26; `rooms.test.ts`: API contra Postgres — token y código, límites D22, interruptores, ticker,
