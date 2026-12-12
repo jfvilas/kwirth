@@ -1,6 +1,6 @@
 # Wordmaster · PLAN
 
-> Plan de ingeniería. El qué y el porqué están en [PRD.md](PRD.md) (D1–D12 cerradas el 2026-12-12); aquí solo
+> Plan de ingeniería. El qué y el porqué están en [PRD.md](PRD.md) (D1–D26 cerradas el 2026-12-12); aquí solo
 > el cómo, por fases. Cada fase termina en algo que se puede probar y se cierra con tests en verde.
 > Append-only: lo que cambie se marca, no se borra.
 
@@ -74,7 +74,29 @@ e2e/          Playwright: jugador y admin
 - Tablas ordenables y redimensionables, como el resto de Kwirth.
 - **Hecho cuando**: e2e del admin cubre los criterios 6 y 7 del PRD.
 
-### F5 — Publicación
+### F5 — Diccionario RLA-ES + comprobación DLE (PRD D17)
+- Importador de RLA-ES (hunspell `.dic` + `.aff`): palabras de 5 letras, normalizadas, separadas en
+  *soluciones* (formas base) e *intentos válidos* (todas). Licencia y atribución en el paquete.
+- Comprobador DLE: cola lenta (una petición cada pocos segundos), resultado `verified | missing | unknown` y
+  forma con tilde por palabra. Solo entran en el calendario las `verified`. Interruptor en Ajustes.
+- Consola: estado de la comprobación (pendientes, verificadas, ausentes) y botón para lanzarla.
+- **Hecho cuando**: tests del importador con un `.dic` de muestra y del comprobador contra un servidor falso
+  (los tests nunca llaman a `dle.rae.es`).
+
+### F6 — Modo party (PRD §11)
+- Tablas: `rooms`, `room_players` (email, nombre, token del enlace personal, palabra propuesta),
+  `room_rounds`, `room_results`. Borrado a los 30 días (D24) en un barrido periódico.
+- Verificación del anfitrión e invitaciones por el sender de email elegido en Ajustes
+  (`backChannelObject.senders`, referencia: `plugins/asteroids/src/back/index.ts`). Límites de D22.
+- Motor de sala: propuestas, rondas, quien propone no juega su ronda (D21), ritmos en directo y ventana (D19),
+  los tres modos de puntuación (D20). Las soluciones nunca salen antes de tiempo (D26).
+- API pública `/api/v1/rooms/…` autenticada por el token del enlace personal; marcador por SSE (D25).
+- Página: crear sala, sala de espera, proponer palabra, jugar ronda, clasificación.
+- Consola: lista de salas, cancelar, límites, sender (RF27).
+- **Hecho cuando**: tests del motor de sala (modos, desempates, ventana que cierra) y e2e de una sala de 3
+  jugadores en directo y otra en ventana. **El e2e nunca manda emails reales**: usa un sender de pruebas.
+
+### F7 — Publicación
 - README (qué es, cómo exponer la ruta, API con ejemplos `curl`), guía en `docs/`, icono SVG propio.
 - Publicar `@jfvilas/kwirth-plugin-wordmaster`, añadir su entrada al `manifest.json` raíz de jfvilas/kwirth, crear
   el tag y subir con subtree.
@@ -82,5 +104,4 @@ e2e/          Playwright: jugador y admin
 ## Abierto
 - D15 (enlace a la RAE) obliga a que `words` guarde la forma original además de la normalizada: entra en F2.
   D16 (cabeceras anti-iframe) entra en F3.
-- PRD A4 (de dónde salen las palabras). No bloquea F0–F4, porque el admin carga la lista. Bloquea F5 si la
-  decisión es que el paquete traiga una lista.
+- PRD P1 (invitado que no propone palabra) y P2 (más modos de puntuación). Solo afectan a F6.

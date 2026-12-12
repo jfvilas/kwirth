@@ -3,7 +3,7 @@
 > Documento de definición de producto. **Previo al diseño técnico**: describe qué tiene que pasar y por qué,
 > no cómo se implementa. El desglose en fases y streams vivirá en `PLAN.md`, junto a este documento.
 >
-> Estado: **decisiones D1–D12 CERRADAS** (validadas por el usuario el 2026-12-12). Abiertos: §10.
+> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). Abiertos: P1 y P2 (§11).
 >
 > Plugin **OSS de jfvilas**: scope `@jfvilas`, licencia MIT, repo `github.com/jfvilas/kwirth`
 > (`plugins/wordmaster`). Repo anidado propio, rama `master`, gitignorado en el core.
@@ -44,7 +44,7 @@ El administrador carga un diccionario y el juego funciona solo, día tras día, 
 |---|---|
 | Una copia de un juego concreto | La mecánica (Mastermind, Lingo, Jotto) es de dominio público. Nombre, aspecto, colores y textos son **propios** |
 | Un diccionario o una "palabra del día" con definición | Es un **juego**. No hay definiciones (abierto A3) |
-| Un juego con cuentas, rankings o multijugador | Cada jugador juega solo, sin identificarse |
+| Un juego con cuentas o rankings globales | La palabra del día se juega solo y sin identificarse. Para jugar con otros está el **modo party** (§11), con salas por invitación y sin cuentas |
 | Algo que use el cluster | No lee ni escribe nada en Kubernetes. Kwirth es solo el sitio donde vive |
 
 ---
@@ -77,7 +77,7 @@ o una web) y que sirve de plantilla de referencia para ese patrón.
 - Estadísticas agregadas y anónimas del día y del histórico.
 
 **No-objetivos (por ahora)**
-- Cuentas de jugador, rankings, ligas, partidas entre amigos.
+- Cuentas de jugador, rankings globales, ligas. (Las partidas entre amigos son el modo party, §11.)
 - Modos alternativos: longitudes distintas de 5, partidas ilimitadas, modo difícil (abierto A2).
 - Varias instancias del juego (varios idiomas a la vez) en el mismo plugin (abierto A1).
 
@@ -170,9 +170,8 @@ o una web) y que sirve de plantilla de referencia para ese patrón.
   API inventándose intentos, o borrar su `localStorage` y volver a jugar. Solo se estropea su propia
   partida, pero **las estadísticas agregadas no son fiables al 100 %**: sirven para ver tendencias, no
   para medir con exactitud.
-- **El diccionario es lo que hace bueno o malo el juego**, y su licencia importa. El plugin **no trae ninguna
-  lista de palabras** hasta resolver de dónde sale una lista libre y bien elegida (A4). Hasta entonces, el admin
-  carga la suya.
+- **El diccionario es lo que hace bueno o malo el juego**, y su licencia importa. Resuelto en D17: la lista viene
+  de RLA-ES y se comprueba contra el DLE (con el riesgo que allí se explica).
 - **La API pública es un punto expuesto a internet.** Lleva límite de peticiones y un interruptor para
   apagarla (RF18), pero quien publique Kwirth hacia fuera tiene que exponer esa ruta concreta, y eso es
   configuración de su ingress, no del plugin.
@@ -209,9 +208,106 @@ Cerrados por el usuario el 2026-12-12 (antes A1, A2, A3 y A5):
 - **D16 — No embebible**: la página pública responde con `Content-Security-Policy: frame-ancestors 'none'` y
   `X-Frame-Options: DENY`. (A5)
 
-Sigue abierto:
+- **D17 — Las palabras salen de la RAE así** (antes A4, decidido el 2026-12-12):
+  1. **Lista de partida libre**: el diccionario ortográfico **RLA-ES** (el de LibreOffice/hunspell, licencia libre
+     y conforme a la norma académica), filtrado a 5 letras. Como *soluciones* solo entran las formas base (sin
+     plurales ni formas verbales conjugadas). Como *intentos válidos*, todas las de 5 letras.
+  2. **Comprobación contra el DLE**: cada palabra candidata a *solución* se comprueba en `dle.rae.es` antes de
+     poder salir en el calendario. Solo se guarda el resultado (está / no está) y la forma con tilde para el
+     enlace (D15). Nunca se guardan definiciones. La comprobación se hace a ritmo lento (una petición cada pocos
+     segundos), cuando el admin la lanza o cuando entra una palabra nueva, y no cuando juega un jugador.
+  3. La opción de que el admin cargue la lista él solo, sin esto, **queda descartada**.
 
-- **A4** — **Las palabras tienen que salir de la RAE** (requisito del usuario). Falta decidir *cómo*: el DLE no
-  ofrece una descarga libre. Su contenido es © Real Academia Española, la base de datos tiene protección propia
-  en la UE, y extraerla de `dle.rae.es` va contra sus condiciones de uso. Meter una lista sacada del DLE en un
-  paquete MIT público es justo lo que no se puede hacer. Opciones en la conversación del 2026-12-12.
+  ⚠️ **En voz alta**: consultar `dle.rae.es` de forma automatizada **va contra sus condiciones de uso**, aunque sea
+  a poco volumen y sin guardar su contenido. El usuario lo asume. Si la RAE lo bloquea o lo reclama, la
+  comprobación se apaga desde Ajustes y el juego sigue con las palabras ya verificadas. El paquete publicado
+  lleva la lista RLA-ES (con su licencia y su atribución), **nunca** una lista extraída del DLE.
+
+---
+
+## 11. Modo party
+
+Añadido el 2026-12-12. Un jugador crea una **sala**, invita a otros por email, **cada participante propone una
+palabra** y se juega una ronda por palabra. Convive con la palabra del día (que no cambia).
+
+### Flujo
+
+```
+ anfitrión                 Wordmaster                      invitados
+    │  email + config sala     │                                │
+    ├─────────────────────────►│  enlace de verificación        │
+    │◄─────────────────────────┤  (sin verificar no hay sala)   │
+    │  confirma                │                                │
+    ├─────────────────────────►│  invitación con enlace personal│
+    │                          ├───────────────────────────────►│
+    │  propone su palabra      │       cada uno propone la suya │
+    ├─────────────────────────►│◄───────────────────────────────┤
+    │  empieza                 │   rondas (una por palabra)     │
+    ├─────────────────────────►│◄──────────────────────────────►│
+    │                 clasificación por ronda y total           │
+```
+
+### Requisitos
+
+- **RF20** Crear sala desde la página pública: email y nombre visible del anfitrión, emails de los invitados,
+  ritmo (D19) y modo de puntuación (D20).
+- **RF21** La sala no existe hasta que el anfitrión pulsa el enlace de verificación que le llega a su email.
+- **RF22** Cada invitado recibe un email con un **enlace personal**. Ese enlace es su identidad en la sala: no
+  hay cuentas ni contraseñas.
+- **RF23** Cada participante, anfitrión incluido, propone **una** palabra. Tiene que ser un *intento válido* de
+  5 letras. Nadie ve las palabras de los demás.
+- **RF24** Se juega una ronda por palabra propuesta. Quien la propuso **no juega su ronda** (D21).
+- **RF25** Clasificación por ronda y total, visible para todos los de la sala. Al terminar se ven todas las
+  palabras, con quién propuso cada una y el enlace a la RAE.
+- **RF26** El anfitrión puede quitar a un participante, reenviar una invitación y cancelar la sala.
+- **RF27** Admin: lista de salas (activas y terminadas), cancelar una sala, límites (D22) y el sender de email
+  que se usa (D23).
+
+### Decisiones
+
+- **D18 — Cualquiera puede crear sala, verificando antes su email** (respuesta del usuario). Sin verificar no se
+  envía ni una invitación.
+- **D19 — Dos ritmos, que elige el anfitrión**:
+  - **En directo**: todos a la vez. El anfitrión pulsa *empezar* y las rondas van una tras otra, con el
+    marcador en vivo. Cada ronda tiene un tiempo máximo (por defecto 3 min).
+  - **Ventana**: cada uno juega cuando quiere dentro de un plazo (**por defecto 4 h**, el anfitrión puede
+    cambiarlo). El reloj de cada jugador en cada ronda empieza cuando abre esa ronda. Al cerrar la ventana,
+    lo que no se ha jugado cuenta como fallo.
+- **D20 — Modos de puntuación**, que elige el anfitrión:
+  - **Más rápido**: en cada ronda gana quien acierta antes (tiempo desde que abre la ronda). Los que fallan
+    van detrás.
+  - **Menos intentos**: gana quien acierta con menos intentos. Si empatan, decide el tiempo.
+  - **Puntos**: acertar da puntos (más cuantos menos intentos) más un bonus por rapidez. Gana quien suma más.
+
+  En los dos primeros, cada ronda da puntos por puesto (1.º = N, 2.º = N−1…) y el total es la suma. El
+  "tiempo limitado" que pediste es el límite de cada ronda en directo y la ventana de 4 h, que valen para los
+  tres modos.
+- **D21 — Quien propone no juega su ronda** y no suma ni resta en ella (respuesta del usuario).
+- **D22 — Límites contra el abuso**, configurables por el admin: invitados por sala (por defecto 20), salas por
+  email y día (por defecto 3), salas activas a la vez (por defecto 50).
+- **D23 — El email lo envía un sender de Kwirth** (`email-smtp`, `email-resend`…), el que elija el admin en
+  Ajustes. Wordmaster no monta su propio envío de correo. Si no hay sender configurado, el modo party está
+  apagado.
+- **D24 — D6 cambia para el modo party**: la sala guarda el email y el nombre de cada participante, su palabra y
+  sus resultados. **Se borra todo a los 30 días** de terminar o cancelar la sala (configurable). La palabra del
+  día sigue sin guardar nada personal.
+- **D25 — Marcador en vivo** por eventos del servidor (SSE) en el router público. No hace falta websocket
+  público.
+- **D26 — La solución de cada ronda tampoco llega al navegador** hasta que el jugador termina esa ronda (como
+  D4).
+
+### En voz alta
+
+- **Un enlace personal es una identidad débil**: quien lo tenga (un correo reenviado) juega por ese
+  participante. Para un juego entre conocidos es aceptable.
+- **En la ventana se puede hacer trampa** (buscar ayuda, dos pestañas). El reloj por jugador lo limita, pero no
+  lo impide.
+- **Guardamos emails de terceros**, que no han dado nada más que su dirección al anfitrión. Por eso el borrado
+  a los 30 días (D24) y el pie de cada email: quién te invita y cómo no volver a recibir nada de esa sala.
+- **El envío de email depende del sender configurado**. Sin él, el modo party no está disponible.
+
+### Abierto (party)
+
+- **P1** — ¿Qué hacer con un invitado que no propone palabra antes de empezar? Propuesta: en directo, el
+  anfitrión decide si empieza sin él; en ventana, la propuesta se cierra en la primera hora.
+- **P2** — ¿Hay más modos de puntuación además de los tres de D20? ("etc." en tu mensaje.)
