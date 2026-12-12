@@ -88,8 +88,9 @@ e2e/          Playwright: jugador y admin
   `room_rounds`, `room_results`. Borrado a los 30 días (D24) en un barrido periódico.
 - Verificación del anfitrión e invitaciones por el sender de email elegido en Ajustes
   (`backChannelObject.senders`, referencia: `plugins/asteroids/src/back/index.ts`). Límites de D22.
-- Motor de sala: propuestas, rondas, quien propone no juega su ronda (D21), ritmos en directo y ventana (D19),
-  los tres modos de puntuación (D20). Las soluciones nunca salen antes de tiempo (D26).
+- Motor de sala: orden de turnos al azar, turno de propuesta con tiempo limitado y paso al siguiente si no hay
+  palabra válida (D19), quien propone o pierde su turno no juega esa ronda (D21), los cuatro modos de juego
+  (D20). Las soluciones nunca salen antes de tiempo (D26).
 - API pública `/api/v1/rooms/…` autenticada por el token del enlace personal; marcador por SSE (D25).
 - Página: crear sala, sala de espera, proponer palabra, jugar ronda, clasificación.
 - Consola: lista de salas, cancelar, límites, sender (RF27).
@@ -104,4 +105,4 @@ e2e/          Playwright: jugador y admin
 ## Abierto
 - D15 (enlace a la RAE) obliga a que `words` guarde la forma original además de la normalizada: entra en F2.
   D16 (cabeceras anti-iframe) entra en F3.
-- PRD P1 (invitado que no propone palabra) y P2 (más modos de puntuación). Solo afectan a F6.
+- PRD P3 (cómo se gana en cada modo de juego). Solo afecta a F6.

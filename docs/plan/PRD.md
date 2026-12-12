@@ -3,7 +3,7 @@
 > Documento de definición de producto. **Previo al diseño técnico**: describe qué tiene que pasar y por qué,
 > no cómo se implementa. El desglose en fases y streams vivirá en `PLAN.md`, junto a este documento.
 >
-> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). Abiertos: P1 y P2 (§11).
+> Estado: **decisiones D1–D26 CERRADAS** (validadas por el usuario el 2026-12-12). Abierto: P3 (§11).
 >
 > Plugin **OSS de jfvilas**: scope `@jfvilas`, licencia MIT, repo `github.com/jfvilas/kwirth`
 > (`plugins/wordmaster`). Repo anidado propio, rama `master`, gitignorado en el core.
@@ -227,8 +227,9 @@ Cerrados por el usuario el 2026-12-12 (antes A1, A2, A3 y A5):
 
 ## 11. Modo party
 
-Añadido el 2026-12-12. Un jugador crea una **sala**, invita a otros por email, **cada participante propone una
-palabra** y se juega una ronda por palabra. Convive con la palabra del día (que no cambia).
+Añadido el 2026-12-12. Un jugador crea una **sala** e invita a otros por email. Se juega **por turnos**: en cada
+ronda le toca a un participante proponer la palabra, y la juegan los demás. Convive con la palabra del día, que
+no cambia.
 
 ### Flujo
 
@@ -240,23 +241,28 @@ palabra** y se juega una ronda por palabra. Convive con la palabra del día (que
     │  confirma                │                                │
     ├─────────────────────────►│  invitación con enlace personal│
     │                          ├───────────────────────────────►│
-    │  propone su palabra      │       cada uno propone la suya │
-    ├─────────────────────────►│◄───────────────────────────────┤
-    │  empieza                 │   rondas (una por palabra)     │
-    ├─────────────────────────►│◄──────────────────────────────►│
+    │  empieza                 │  orden de turnos al azar       │
+    ├─────────────────────────►│                                │
+    │            ┌─────────────┴─────────── por cada turno ───────────────┐
+    │            │ al de turno: "te toca", tiempo limitado para proponer  │
+    │            │   palabra válida → ronda para los demás                │
+    │            │   sin palabra válida a tiempo → no juega esta ronda    │
+    │            │                     y propone el siguiente             │
+    │            └─────────────┬──────────────────────────────────────────┘
     │                 clasificación por ronda y total           │
 ```
 
 ### Requisitos
 
 - **RF20** Crear sala desde la página pública: email y nombre visible del anfitrión, emails de los invitados,
-  ritmo (D19) y modo de puntuación (D20).
+  modo de juego (D20) y tiempo para proponer (D19).
 - **RF21** La sala no existe hasta que el anfitrión pulsa el enlace de verificación que le llega a su email.
 - **RF22** Cada invitado recibe un email con un **enlace personal**. Ese enlace es su identidad en la sala: no
   hay cuentas ni contraseñas.
-- **RF23** Cada participante, anfitrión incluido, propone **una** palabra. Tiene que ser un *intento válido* de
-  5 letras. Nadie ve las palabras de los demás.
-- **RF24** Se juega una ronda por palabra propuesta. Quien la propuso **no juega su ronda** (D21).
+- **RF23** Las palabras se proponen **por turnos** (D19): en cada ronda, un participante, y solo él, propone la
+  palabra, con tiempo limitado. Tiene que ser un *intento válido* de 5 letras. Nadie más la ve.
+- **RF24** La ronda la juegan todos menos quien la propuso (D21). Cada participante tiene **un turno** de
+  proponer, así que hay tantos turnos como participantes.
 - **RF25** Clasificación por ronda y total, visible para todos los de la sala. Al terminar se ven todas las
   palabras, con quién propuso cada una y el enlace a la RAE.
 - **RF26** El anfitrión puede quitar a un participante, reenviar una invitación y cancelar la sala.
@@ -267,21 +273,24 @@ palabra** y se juega una ronda por palabra. Convive con la palabra del día (que
 
 - **D18 — Cualquiera puede crear sala, verificando antes su email** (respuesta del usuario). Sin verificar no se
   envía ni una invitación.
-- **D19 — Dos ritmos, que elige el anfitrión**:
-  - **En directo**: todos a la vez. El anfitrión pulsa *empezar* y las rondas van una tras otra, con el
-    marcador en vivo. Cada ronda tiene un tiempo máximo (por defecto 3 min).
-  - **Ventana**: cada uno juega cuando quiere dentro de un plazo (**por defecto 4 h**, el anfitrión puede
-    cambiarlo). El reloj de cada jugador en cada ronda empieza cuando abre esa ronda. Al cerrar la ventana,
-    lo que no se ha jugado cuenta como fallo.
-- **D20 — Modos de puntuación**, que elige el anfitrión:
-  - **Más rápido**: en cada ronda gana quien acierta antes (tiempo desde que abre la ronda). Los que fallan
-    van detrás.
-  - **Menos intentos**: gana quien acierta con menos intentos. Si empatan, decide el tiempo.
-  - **Puntos**: acertar da puntos (más cuantos menos intentos) más un bonus por rapidez. Gana quien suma más.
+- **D19 — Propuestas por turnos, con tiempo limitado** (respuesta del usuario a P1). Al empezar la sala se sortea
+  el orden. En cada turno, a quien le toca se le avisa (en pantalla y, en *Tiempo limitado*, también por email)
+  y tiene un tiempo para proponer: por defecto **60 s** en los modos en directo y **15 min** en *Tiempo
+  limitado*. El anfitrión puede cambiarlos. Si no propone una palabra válida a tiempo, **pierde su turno, no
+  juega esa ronda, sigue en la sala** y propone el siguiente del orden.
+- **D20 — Modos de juego**, que elige el anfitrión al crear la sala (respuesta del usuario a P2: son modos de
+  juego, no de puntuación, y de momento estos cuatro). ⚠️ *La definición exacta de cada uno es una
+  propuesta, pendiente de confirmar (P3).*
 
-  En los dos primeros, cada ronda da puntos por puesto (1.º = N, 2.º = N−1…) y el total es la suma. El
-  "tiempo limitado" que pediste es el límite de cada ronda en directo y la ventana de 4 h, que valen para los
-  tres modos.
+  | Modo | Cuándo se juega | Quién gana la ronda |
+  |---|---|---|
+  | **A la vez** | En directo: todos la misma ronda al mismo tiempo, máximo 3 min | Puesto por: acierto → menos intentos → menos tiempo |
+  | **Tiempo limitado** | Ventana de **4 h** (el anfitrión puede cambiarla): las rondas se van abriendo y cada uno las juega cuando quiere. Su reloj empieza al abrir la ronda | Igual que *A la vez*. Lo no jugado al cerrar cuenta como fallo |
+  | **Al más rápido** | En directo, carrera: la ronda **se cierra en cuanto alguien acierta** | Solo el primero en acertar puntúa |
+  | **Al menor número de intentos** | En directo, máximo 3 min | Puesto por intentos; los empates **comparten puesto** (el tiempo no cuenta) |
+
+  Puntos por ronda: 1.º = N, 2.º = N−1… (N = jugadores de la ronda); quien falla, 0. En *Al más rápido*, 1 punto
+  al ganador. El total de la sala es la suma.
 - **D21 — Quien propone no juega su ronda** y no suma ni resta en ella (respuesta del usuario).
 - **D22 — Límites contra el abuso**, configurables por el admin: invitados por sala (por defecto 20), salas por
   email y día (por defecto 3), salas activas a la vez (por defecto 50).
@@ -308,6 +317,6 @@ palabra** y se juega una ronda por palabra. Convive con la palabra del día (que
 
 ### Abierto (party)
 
-- **P1** — ¿Qué hacer con un invitado que no propone palabra antes de empezar? Propuesta: en directo, el
-  anfitrión decide si empieza sin él; en ventana, la propuesta se cierra en la primera hora.
-- **P2** — ¿Hay más modos de puntuación además de los tres de D20? ("etc." en tu mensaje.)
+- ~~P1~~ — cerrado en D19 (turnos con tiempo limitado).
+- ~~P2~~ — cerrado en D20 (son modos de juego; de momento, cuatro).
+- **P3** — Confirmar cómo se gana en cada modo de D20 (tabla).
