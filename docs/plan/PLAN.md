@@ -255,12 +255,13 @@ En el front, `EWordmasterTab { DICTIONARY, CALENDAR, STATISTICS, SETTINGS }` par
   fijar o cambiar días futuros (RF16). Statistics: tabla y gráfico por día, un punto por día (RF17).
   Settings: zona horaria (con aviso, PRD §8), fecha de inicio, título, interruptor; URLs copiables (RF18–RF19).
 - Tablas ordenables y redimensionables, como el resto de Kwirth.
-- ⏳ **Pendiente (2026-12-12, petición del usuario)**: página para probar el API con el DCE `swagger-ui`
+- ✅ **Hecho (2026-12-12, `7cfb52a`)**: página para probar el API con el DCE `swagger-ui`
   (opcional, como Specula: `plugins/specula/src/back/api/SpeculaApi.ts` + contrato local
   `SwaggerUiContract.ts`). `GET /api/v1/docs` con `specUrl: '../openapi.json'`; sin el DCE, página que dice que
   hay que instalarlo. Fila «API docs» en las URLs de Settings. Barra de pantalla completa con `ChannelAppBar`
   (common-front 0.5.94). Esperando a que acaben los tests en marcha: no se toca nada que recargue.
-- ⏳ **Pendiente (2026-12-12, usuario): Settings NO es una pestaña** sino un diálogo, como en todos los plugins.
+- ✅ **Hecho (2026-12-12, `7cfb52a`)**, con Statistics por periodo (`EStatsPeriod`, sin botón Refresh):
+  **Settings NO es una pestaña** sino un diálogo, como en todos los plugins.
   Pestañas: Dictionary · Calendar · Statistics (fuera `EWordmasterTab.SETTINGS`). Menú ⋮ en la pestaña /
   hamburguesa + Drawer en pantalla completa (dentro de `ChannelAppBar`), patrón de
   `plugins/iria-demo/src/front/IriaDemoTabContent.tsx`: Settings (engranaje, solo admin), Public page, API docs,
