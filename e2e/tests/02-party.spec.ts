@@ -11,6 +11,8 @@ import { E2E_PARTY_WORDS, E2E_PREFIX, openWordmaster } from './helpers'
       calendar cannot draw them) only if none is there, and are deleted at the end.
     - The rooms it creates stay in the database as finished or cancelled (the console has no delete): the
       retention (D24) removes them after the configured days. A room left in the lobby by a failure is cancelled.
+    - The settings: the limits per address (requests a minute, rooms a day) go up for the run and get back the
+      values they had.
     - The game of the day: opening the public page draws today's word if it was not drawn yet, as any visitor's
       first visit does (D5). Its test plays only if the day has a word; without one it is skipped and says why.
 */
@@ -23,6 +25,30 @@ const players: Page[] = []
 const pageErrors: string[] = []
 let lobbyToken: string | undefined
 let lobbyHost: Page | undefined
+/*
+    The three players and the runs before this one come from the same address: the limits per address (requests a
+    minute, rooms a day) go up for the run and get back the values read at its start.
+*/
+const RUN_LIMITS: [string, string][] = [
+    ['wordmaster-settings-ratelimit', '10000'],
+    ['wordmaster-settings-party-daily', '1000']
+]
+let savedLimits: [string, string][] | undefined
+
+const setLimits = async (limits: [string, string][]): Promise<[string, string][]> => {
+    await admin.getByTestId('wordmaster-menu').click()
+    await admin.getByTestId('wordmaster-menu-settings').click()
+    const dialog = admin.getByTestId('wordmaster-settings-dialog')
+    const before: [string, string][] = []
+    for (const [testId, value] of limits) {
+        const input = dialog.getByTestId(testId).locator('input')
+        before.push([testId, await input.inputValue()])
+        await input.fill(value)
+    }
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog, `the limits could not be saved: ${JSON.stringify(limits)}`).toHaveCount(0)
+    return before
+}
 
 const word = (w: string) => admin.getByTestId(`wordmaster-word-${w.toUpperCase()}`)
 const search = () => admin.getByPlaceholder('Search words…')
@@ -40,6 +66,7 @@ const typeName = async (page: Page, name: string): Promise<void> => {
 }
 
 const roomOf = (page: Page) => page.getByTestId('party-room')
+const STREAM_URL = /\/rooms\/[^/]+\/events\?player=/
 
 // A rejected guess stays typed, as in the game of the day: the player deletes it.
 const erase = async (page: Page): Promise<void> => {
@@ -59,8 +86,9 @@ test.beforeAll(async ({ browser }) => {
     await admin.getByTestId('wordmaster-menu-settings').click()
     const dialog = admin.getByTestId('wordmaster-settings-dialog')
     publicUrl = await dialog.getByTestId('wordmaster-url-page').innerText()
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
     expect(publicUrl).toMatch(/\/channel\/wordmaster\/$/)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    savedLimits = await setLimits(RUN_LIMITS)
 
     // the run's words: never one that is already there
     await search().fill(E2E_PREFIX)
@@ -105,6 +133,7 @@ test.afterAll(async () => {
         // a word left behind is said, never kept quiet
         for (const w of E2E_PARTY_WORDS) await expect(word(w), `'${w}' could not be deleted`).toHaveCount(0, { timeout: 10000 })
     }
+    if (savedLimits) await setLimits(savedLimits)
     for (const p of players) await p.context().close().catch(() => { })
     await admin?.close()
 })
@@ -173,11 +202,31 @@ test('the rounds: in turns, each proposes a word the others guess; the standings
         const guessers = [host, bea, carlos].filter(p => p !== proposer)
         for (const g of guessers) await expect(g.getByText(/is choosing a word/)).toBeVisible({ timeout: 10000 })
 
+        // mobile: one player's stream dies with an error answer (a proxy, a phone asleep) and the browser gives it up
+        const cut = guessers[guessers.length - 1]
+        if (round === 1) {
+            await cut.route(STREAM_URL, r => r.fulfill({ status: 503, body: '' }))
+            await cut.reload()
+            await expect(cut.getByText(/is choosing a word/)).toBeVisible({ timeout: 10000 })
+        }
+
         await proposer?.getByTestId('party-propose-word').fill('zzzzz')
         await proposer?.getByTestId('party-propose-send').click()
         await expect(proposer!.locator('.toast')).toContainText('not in the word list')
         await proposer?.getByTestId('party-propose-word').fill(secret.toUpperCase())
         await proposer?.getByTestId('party-propose-send').click()
+
+        if (round === 1) {
+            // with no stream the word that opened never arrives…
+            await expect(guessers[0].getByTestId('party-board')).toBeVisible({ timeout: 15000 })
+            await cut.waitForTimeout(1500)
+            await expect(cut.getByTestId('party-board')).toHaveCount(0)
+            // …until the phone wakes up: the room is read again
+            await cut.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+            await expect(cut.getByTestId('party-board')).toBeVisible({ timeout: 10000 })
+            // and once the way is clear the stream comes back by itself: the rest of the room is live again
+            await cut.unroute(STREAM_URL)
+        }
 
         for (const [i, g] of guessers.entries()) {
             await expect(g.getByTestId('party-board')).toBeVisible({ timeout: 15000 })
@@ -191,6 +240,9 @@ test('the rounds: in turns, each proposes a word the others guess; the standings
                 await g.keyboard.type(decoy.toUpperCase())
                 await g.keyboard.press('Enter')
                 await expect(g.getByTestId('party-board').locator('.row').nth(0).locator('.tile.absent, .tile.present, .tile.correct')).toHaveCount(5, { timeout: 10000 })
+                // the stream may paint the row before the guess's own answer arrives: until then the word is still
+                // typed (next row) and a new letter is not taken
+                await expect(g.getByTestId('party-board').locator('.row').nth(1)).toHaveText('', { timeout: 10000 })
             }
             await g.keyboard.type(secret.toUpperCase())
             await g.keyboard.press('Enter')
