@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { IContentProps, ChannelAppBar, ChannelNotStarted, EDialogKind, ENotifyLevel, KwirthDialog, MsgBoxButtons, MsgBoxOk, MsgBoxYesNo, TableToolbar } from '@kwirthmagnify/kwirth-common-front'
 import { EInstanceMessageAction, EInstanceMessageFlow, EInstanceMessageType } from '@kwirthmagnify/kwirth-common'
-import { Alert, Box, Button, Checkbox, Chip, DialogContent, Drawer, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Select, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Tooltip, Typography, useTheme } from '@mui/material'
+import { Box,Button, Checkbox, Chip, DialogContent, Drawer, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Select, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Tooltip, Typography, useTheme } from '@mui/material'
 import { BarChart as BarChartIcon, ContentCopy, Delete, Description, Download, Edit, ExitToApp, Launch, Menu as MenuIcon, MoreVert, Schedule, Settings, Subject, Upload } from '@kwirthmagnify/kwirth-common-front/icons'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import { WordmasterTile } from './icons'
@@ -453,6 +453,8 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     const formProblem = form ? settingsProblem(form) : undefined
     const formChanged = form !== undefined && saved !== undefined && JSON.stringify(form) !== JSON.stringify(saved)
     const setField = (patch: Partial<IWordmasterSettings>): void => { if (form) setForm({ ...form, ...patch }) }
+    const timeZoneChanged = form !== undefined && saved !== undefined && form.timeZone !== saved.timeZone
+    const startDateChanged = form !== undefined && saved !== undefined && form.startDate !== saved.startDate
     const urlRow = (label: string, url: string, testId: string) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography variant='body2' sx={{ width: 100, flexShrink: 0, color: 'text.secondary' }}>{label}</Typography>
@@ -474,17 +476,16 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
 
     return (
         <>
-        {/* In full screen the core hides its tab bar: the common bar says what this is and where (nothing otherwise). */}
-        <ChannelAppBar channelObject={channelObject} icon={<WordmasterTile color='primary' />} name='Wordmaster' />
+        {/* In full screen the core hides its tab bar: the common bar says what this is and where, with the hamburger on it (nothing otherwise). */}
+        <ChannelAppBar channelObject={channelObject} icon={<WordmasterTile color='primary' />} name='Wordmaster' menu={menuButton} />
         <Box ref={containerRef} sx={{ display: 'flex', flexDirection: 'column', height: `calc(100vh - ${containerTop}px - 8px)`, p: 2, pr: 1, gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }}>
-                {/* full screen: the hamburger first; in a tab, the ⋮ at the far right */}
-                {isFullscreen ? menuButton : null}
                 <Chip size='small' label={`${data.counts?.words ?? 0} words`} data-testid='wordmaster-count-words' />
                 <Chip size='small' label={`${data.counts?.solutions ?? 0} solutions`} data-testid='wordmaster-count-solutions' />
                 <Chip size='small' color={data.settings?.publicEnabled ? 'success' : 'default'} label={data.settings?.publicEnabled ? 'Public' : 'Closed'} data-testid='wordmaster-public-state' />
                 <Box sx={{ flex: 1 }} />
                 <Typography variant='body2' sx={{ color: 'text.secondary', visibility: data.canAdmin ? 'hidden' : 'visible' }}>Read only</Typography>
+                {/* in a tab, the ⋮ at the far right; in full screen the hamburger is on the bar */}
                 {isFullscreen ? null : menuButton}
             </Box>
             <Tabs value={data.tab} onChange={(_e, v: EWordmasterTab) => changeTab(v)} sx={{ minHeight: 40, mr: 1 }}>
@@ -522,17 +523,14 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                     <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.publicEnabled ?? false} onChange={(_e, v) => setField({ publicEnabled: v })} data-testid='wordmaster-settings-enabled' />}
                         label='Public game enabled (off: the page and the API answer that the game is closed)' />
                     <TextField size='small' label='Page title' value={form?.pageTitle ?? ''} onChange={e => setField({ pageTitle: e.target.value })} data-testid='wordmaster-settings-title' />
+                    {/* A risky change says so in the field's own help line (warning colour): no space kept for it, nothing jumps. */}
                     <TextField size='small' label='Time zone (IANA)' value={form?.timeZone ?? ''} onChange={e => setField({ timeZone: e.target.value })}
-                        helperText='When the day changes for every player, e.g. Europe/Madrid' data-testid='wordmaster-settings-timezone' />
-                    <Alert severity='warning' sx={{ py: 0, visibility: form && saved && form.timeZone !== saved.timeZone ? 'visible' : 'hidden' }}>
-                        Changing the time zone moves the moment the day changes: players may see today's game end early, or a day twice.
-                    </Alert>
+                        helperText={timeZoneChanged ? 'Moves when the day changes: today\'s game may end early, or a day repeat' : 'When the day changes for every player, e.g. Europe/Madrid'}
+                        slotProps={{ formHelperText: { sx: { color: timeZoneChanged ? 'warning.main' : undefined } } }} data-testid='wordmaster-settings-timezone' />
                     <TextField size='small' type='date' label='Date of game #1' value={form?.startDate ?? ''} onChange={e => setField({ startDate: e.target.value })}
                         sx={{ '& input::-webkit-calendar-picker-indicator': { filter: theme.palette.mode === 'dark' ? 'invert(1)' : 'none' } }}
-                        slotProps={{ inputLabel: { shrink: true } }} helperText='The game numbers count from this day' data-testid='wordmaster-settings-start' />
-                    <Alert severity='warning' sx={{ py: 0, visibility: form && saved && form.startDate !== saved.startDate ? 'visible' : 'hidden' }}>
-                        Changing the first day renumbers every game, the ones already played and shared too.
-                    </Alert>
+                        helperText={startDateChanged ? 'Renumbers every game, the ones already played and shared too' : 'The game numbers count from this day'}
+                        slotProps={{ inputLabel: { shrink: true }, formHelperText: { sx: { color: startDateChanged ? 'warning.main' : undefined } } }} data-testid='wordmaster-settings-start' />
                     <TextField size='small' type='number' label='Requests per minute per player' value={form?.rateLimitPerMinute ?? ''}
                         onChange={e => setField({ rateLimitPerMinute: Number(e.target.value) })} helperText='Above it, the API answers 429 for the rest of the minute' data-testid='wordmaster-settings-ratelimit' />
                 </DialogContent>
