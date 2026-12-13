@@ -60,9 +60,10 @@ const tileClass = (hint: EHint | undefined, letter: string): string =>
     `tile${hint ? ` ${hint}` : letter ? ' filled' : ''}`
 
 // The 6×5 board; 'reveal' is the row that flips now.
-export const paintBoardOf = (board: HTMLElement, game: IBoardGame, typed: string, reveal?: number): void => {
+// 'attempts': the rows of the board (a party round may have fewer than the day's game).
+export const paintBoardOf = (board: HTMLElement, game: IBoardGame, typed: string, reveal?: number, attempts: number = MAX_ATTEMPTS): void => {
     const rows: HTMLElement[] = []
-    for (let r = 0; r < MAX_ATTEMPTS; r++) {
+    for (let r = 0; r < attempts; r++) {
         const row = el('div', 'row')
         const done = r < game.guesses.length
         const current = r === game.guesses.length && !game.over

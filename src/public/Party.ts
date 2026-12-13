@@ -1,6 +1,6 @@
 import {
-    EApiError, EPartyMode, EPlayState, ERoomStatus, ERoundStatus, IApiErrorBody, IPartyGuessReply, IRoomEntry,
-    IRoomPlayer, IRoomView, IRoundView, WORD_LENGTH
+    EApiError, EMatchStatus, EPartyMode, EPlayState, ERoomStatus, ERoundStatus, IApiErrorBody, IMatchConfig, IMatchView,
+    IPartyGuessReply, IRoomEntry, IRoomView, IRoundView, IStanding, MAX_ATTEMPTS, WORD_LENGTH
 } from '../common/WordmasterTypes'
 import { normalizeWord } from '../common/Engine'
 import { isError, partyCall, roomStream } from './Api'
@@ -8,23 +8,27 @@ import { currentSeat, enterRoom, forgetRoom, loadName, saveName } from './Player
 import { FLIP_MS, FLIP_STEP_MS, REJECTION_TEXT, button, el, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
 
 /*
-    F6 — the party rooms in the SPA (PRD §11). Two screens: #/party (create a room, or join one with its code or
-    token; ?room=<token> fills it) and #/room (the room, live by server-sent events, D25).
+    F6 — the party rooms in the SPA (PRD §11, F6b). Two screens: #/party (create a room, or join one with its code
+    or token; ?room=<token> fills it) and #/room (the room, live by server-sent events, D25). In the room its host
+    sets up a match (its modes and rounds) and launches it; between rounds everybody sees the standings for a pause,
+    then the next round starts by itself; at the end, the final standings, and the host may launch another.
     🔴 D26: the page never knows a round's word before the back sends it (to its proposer, or once finished).
 */
 
 const MODE_LABEL: Record<EPartyMode, string> = {
-    [EPartyMode.TOGETHER]: 'All together',
-    [EPartyMode.WINDOW]: 'Time window',
-    [EPartyMode.FASTEST]: 'Fastest wins',
-    [EPartyMode.FEWEST]: 'Fewest tries'
+    [EPartyMode.BASE]: 'Base',
+    [EPartyMode.FEWEST]: 'Fewest tries',
+    [EPartyMode.FASTEST]: 'Fastest',
+    [EPartyMode.SHRINKING]: 'Shrinking',
+    [EPartyMode.PROPOSED]: 'Your word'
 }
 
 const MODE_HELP: Record<EPartyMode, string> = {
-    [EPartyMode.TOGETHER]: 'Live: everybody plays each round at the same time. Won, then fewer tries, then less time.',
-    [EPartyMode.WINDOW]: 'Each round opens when its word is proposed; play it whenever you like before the window closes. Your clock starts when you open it.',
-    [EPartyMode.FASTEST]: 'Live race: the round ends at the first right guess, which takes the only point.',
-    [EPartyMode.FEWEST]: 'Live: fewer tries wins; the same tries share the place.'
+    [EPartyMode.BASE]: 'Everybody who gets it in time scores the same.',
+    [EPartyMode.FEWEST]: 'Fewer tries, more points.',
+    [EPartyMode.FASTEST]: 'Sooner, more points: only the time counts.',
+    [EPartyMode.SHRINKING]: 'Fewer tries, more points; 6 tries the first time, then 5, 4, 3 and 2.',
+    [EPartyMode.PROPOSED]: 'In turns, a player writes the word for the others; fewer tries, more points.'
 }
 
 const STATE_LABEL: Record<EPlayState, string> = {
@@ -34,6 +38,9 @@ const STATE_LABEL: Record<EPlayState, string> = {
     [EPlayState.WON]: 'won',
     [EPlayState.LOST]: 'missed'
 }
+
+const DEFAULT_ROUNDS = 5
+const MAX_ROUNDS = 50
 
 // The SPA's frame: its own header (back to the landing) is main.ts's.
 type THeader = (title: string) => HTMLElement
@@ -49,9 +56,9 @@ let stream: EventSource | undefined
 let clock: ReturnType<typeof setInterval> | undefined
 let typed = ''
 let busy = false
-let chosenRound: number | undefined         // WINDOW: the round the player opened
 let active = false
 let draft: { round: number, word: string } | undefined     // the word being proposed, not sent yet
+let setup: IMatchConfig | undefined         // the host's next match, as they set it up (outlives a repaint)
 let heldUntil = 0                           // a finished row is turning: the room waits until then
 let held: IRoomView | undefined
 const board = el('div', 'board')
@@ -77,10 +84,11 @@ export const leaveParty = (): void => {
     clock = undefined
     typed = ''
     draft = undefined
+    setup = undefined
     busy = false
 }
 
-const nameOf = (seatNumber: number): string => room?.players.find(p => p.seat === seatNumber)?.name ?? `#${seatNumber}`
+const nameOf = (seatNumber: number | undefined): string => room?.players.find(p => p.seat === seatNumber)?.name ?? `#${seatNumber}`
 
 const shareUrl = (token: string): string => `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(token)}`
 
@@ -129,6 +137,18 @@ const textInput = (value: string, placeholder: string, testId: string, maxLength
     return input
 }
 
+const numberInput = (value: number | undefined, min: number, max: number, testId: string, onValue: (n: number | undefined) => void): HTMLInputElement => {
+    const input = el('input')
+    input.type = 'number'
+    input.inputMode = 'numeric'
+    input.min = String(min)
+    input.max = String(max)
+    input.value = value === undefined ? '' : String(value)
+    input.dataset.testid = testId
+    input.addEventListener('input', () => onValue(input.value === '' ? undefined : Number(input.value)))
+    return input
+}
+
 const enter = (reply: IRoomEntry | IApiErrorBody): void => {
     if (failed(reply)) {
         toast(reply.message, 3500)
@@ -144,7 +164,7 @@ export const renderParty = (frame: HTMLElement, frameHeader: THeader): void => {
     header = frameHeader
     const page = el('section', 'page party')
     page.appendChild(el('h2', undefined, 'Play with friends'))
-    page.appendChild(el('p', 'hint', 'One room, one word per player: in turns, each of you proposes a word for the others to guess.'))
+    page.appendChild(el('p', 'hint', 'Create a room and invite your friends with its code or its link. Then set up a match, launch it, and play it together.'))
 
     const name = textInput(loadName(), 'Your name', 'party-name', 20)
     page.appendChild(field('Your name', name))
@@ -181,26 +201,11 @@ export const renderParty = (frame: HTMLElement, frameHeader: THeader): void => {
     page.appendChild(join)
 
     page.appendChild(el('h3', undefined, 'Create a room'))
-    let mode = EPartyMode.TOGETHER
-    const modes = el('div', 'modes')
-    const help = el('p', 'hint', MODE_HELP[mode])
-    for (const m of Object.values(EPartyMode)) {
-        const option = button(`mode${m === mode ? ' selected' : ''}`, MODE_LABEL[m], () => {
-            mode = m
-            for (const child of Array.from(modes.children)) child.classList.toggle('selected', (child as HTMLElement).dataset.mode === m)
-            help.textContent = MODE_HELP[m]
-        })
-        option.dataset.mode = m
-        option.dataset.testid = `party-mode-${m}`
-        modes.appendChild(option)
-    }
-    page.appendChild(modes)
-    page.appendChild(help)
     const create = button('primary', 'CREATE ROOM', () => {
         const who = nameOk()
         if (!who) return
         create.disabled = true
-        partyCall<IRoomEntry>('POST', '', { name: who, mode })
+        partyCall<IRoomEntry>('POST', '', { name: who })
             .then(enter).catch(unreachable).finally(() => { create.disabled = false })
     })
     create.dataset.testid = 'party-create'
@@ -208,7 +213,7 @@ export const renderParty = (frame: HTMLElement, frameHeader: THeader): void => {
     app.replaceChildren(header('Party'), page)
 }
 
-// ── #/room ────────────────────────────────────────────────────────────────────────────────────────
+// ── #/room: pieces ────────────────────────────────────────────────────────────────────────────────
 
 const remaining = (deadline: string | undefined): string => {
     if (!deadline) return ''
@@ -250,14 +255,14 @@ const confirmThen = (question: string, run: () => void): void => {
     if (window.confirm(question)) run()
 }
 
-const standings = (players: IRoomPlayer[]): HTMLElement => {
+const standingsList = (standings: IStanding[]): HTMLElement => {
     const list = el('ol', 'standings')
     list.dataset.testid = 'party-standings'
-    const sorted = players.filter(p => !p.removed).sort((a, b) => b.points - a.points || a.seat - b.seat)
-    for (const p of sorted) {
-        const item = el('li', p.seat === room?.me.seat ? 'me' : undefined)
-        item.appendChild(el('span', 'name', p.name))
-        item.appendChild(el('strong', undefined, String(p.points)))
+    for (const s of standings) {
+        const item = el('li', s.seat === room?.me.seat ? 'me' : undefined)
+        item.appendChild(el('span', 'place', `${s.place}.`))
+        item.appendChild(el('span', 'name', nameOf(s.seat)))
+        item.appendChild(el('strong', undefined, String(s.points)))
         list.appendChild(item)
     }
     return list
@@ -272,6 +277,13 @@ const wordLink = (round: IRoundView): HTMLElement => {
     return link
 }
 
+const roundTitle = (round: IRoundView): string => {
+    const parts = [`Round ${round.number}`, MODE_LABEL[round.mode]]
+    if (round.maxAttempts !== MAX_ATTEMPTS) parts.push(`${round.maxAttempts} tries`)
+    if (round.mode === EPartyMode.PROPOSED) parts.push(round.status === ERoundStatus.SKIPPED ? `${nameOf(round.proposerSeat)} gave no word` : `word by ${nameOf(round.proposerSeat)}`)
+    return parts.join(' · ')
+}
+
 // A round's line per player: what they did, and their points once closed.
 const roundResults = (round: IRoundView): HTMLElement => {
     const list = el('ul', 'results')
@@ -280,7 +292,7 @@ const roundResults = (round: IRoundView): HTMLElement => {
         if (!player || player.removed) continue
         const detail = [STATE_LABEL[r.state]]
         if (r.attempts) detail.push(`${r.attempts} ${r.attempts === 1 ? 'try' : 'tries'}`)
-        if (r.ms !== undefined) detail.push(`${Math.round(r.ms / 1000)} s`)
+        if (r.ms !== undefined) detail.push(`${(r.ms / 1000).toFixed(1)} s`)
         if (r.points !== undefined) detail.push(`+${r.points}`)
         const item = el('li', `result ${r.state}`)
         item.appendChild(el('span', 'name', player.name))
@@ -290,20 +302,23 @@ const roundResults = (round: IRoundView): HTMLElement => {
     return list
 }
 
-const roundCard = (round: IRoundView, title: string): HTMLElement => {
+const roundCard = (round: IRoundView): HTMLElement => {
     const card = el('section', 'round-card')
     card.dataset.testid = `party-round-${round.number}`
     const head = el('div', 'round-head')
-    head.appendChild(el('strong', undefined, title))
-    head.appendChild(wordLink(round))
+    head.appendChild(el('strong', undefined, roundTitle(round)))
+    // the word once the player may know it (D26), and the time left while it is played
+    if (round.word || round.status !== ERoundStatus.PLAYING) head.appendChild(wordLink(round))
+    if (round.status === ERoundStatus.PLAYING) head.appendChild(countdown(round.deadline))
     card.appendChild(head)
-    card.appendChild(roundResults(round))
+    if (round.status !== ERoundStatus.SKIPPED) card.appendChild(roundResults(round))
     return card
 }
 
-const lobby = (view: IRoomView): HTMLElement => {
-    const box = el('section', 'page party')
-    box.appendChild(el('p', 'hint', `${MODE_LABEL[view.mode]} · ${MODE_HELP[view.mode]}`))
+// ── The room between matches: who is in, the host's set-up ────────────────────────────────────────
+
+const invite = (view: IRoomView): HTMLElement => {
+    const box = el('section', 'round-card invite')
     if (view.code) {
         box.appendChild(el('p', 'solution-label', 'Room code'))
         const code = el('p', 'room-code', view.code)
@@ -317,27 +332,119 @@ const lobby = (view: IRoomView): HTMLElement => {
     const token = el('p', 'hint token', view.token)
     token.dataset.testid = 'party-token'
     box.appendChild(token)
-    box.appendChild(el('h3', undefined, `Players (${view.players.length})`))
+    return box
+}
+
+const playersList = (view: IRoomView): HTMLElement[] => {
+    const inRoom = view.players.filter(p => !p.removed)
     const list = el('ul', 'players')
     list.dataset.testid = 'party-players'
-    for (const p of view.players) {
+    const match = view.match?.status === EMatchStatus.PLAYING ? view.match : undefined
+    for (const p of inRoom) {
         const item = el('li')
-        item.appendChild(el('span', 'name', `${p.name}${p.host ? ' (host)' : ''}${p.seat === view.me.seat ? ' · you' : ''}`))
+        const notes = [p.host ? ' (host)' : '', p.seat === view.me.seat ? ' · you' : '', match && !match.seats.includes(p.seat) ? ' · next match' : '']
+        item.appendChild(el('span', 'name', `${p.name}${notes.join('')}`))
         if (view.me.host && !p.host) item.appendChild(button('icon-button', '✕', () => confirmThen(`Remove ${p.name}?`, () => void act('/remove', { seat: p.seat })), `Remove ${p.name}`))
         list.appendChild(item)
     }
-    box.appendChild(list)
-    if (view.me.host) {
-        const start = button('primary', 'START', () => void act('/start'))
-        start.disabled = view.players.length < 2
-        start.dataset.testid = 'party-start'
-        box.appendChild(start)
-        box.appendChild(el('p', 'hint', view.players.length < 2 ? 'Waiting for somebody to join…' : 'Once started, nobody else can join.'))
-        box.appendChild(button('secondary', 'Cancel the room', () => confirmThen('Cancel the room for everybody?', () => void act('/cancel'))))
+    return [el('h3', undefined, `Players (${inRoom.length})`), list]
+}
+
+const setupOf = (view: IRoomView): IMatchConfig => {
+    if (!setup) setup = view.lastConfig ? { ...view.lastConfig, modes: [...view.lastConfig.modes] } : { modes: [EPartyMode.BASE], rounds: DEFAULT_ROUNDS }
+    return setup
+}
+
+// F6b: the host sets up the next match (as the last one, to begin with) and launches it.
+const matchSetup = (view: IRoomView): HTMLElement => {
+    const config = setupOf(view)
+    const box = el('section', 'round-card match-setup')
+    box.dataset.testid = 'party-setup'
+    box.appendChild(el('h3', undefined, view.match ? 'Next match' : 'Set up a match'))
+    box.appendChild(el('p', 'hint', 'The rounds go through the modes you choose, in turn.'))
+    const modes = el('div', 'modes')
+    const help = el('ul', 'hint mode-help')
+    const paintHelp = (): void => {
+        help.replaceChildren(...config.modes.map(m => el('li', undefined, `${MODE_LABEL[m]}: ${MODE_HELP[m]}`)))
     }
-    else box.appendChild(el('p', 'hint', 'Waiting for the host to start…'))
+    for (const m of Object.values(EPartyMode)) {
+        const option = button(`mode${config.modes.includes(m) ? ' selected' : ''}`, MODE_LABEL[m], () => {
+            config.modes = config.modes.includes(m) ? config.modes.filter(x => x !== m) : Object.values(EPartyMode).filter(x => x === m || config.modes.includes(x))
+            option.classList.toggle('selected', config.modes.includes(m))
+            option.setAttribute('aria-pressed', String(config.modes.includes(m)))
+            paintHelp()
+        })
+        option.setAttribute('aria-pressed', String(config.modes.includes(m)))
+        option.dataset.testid = `party-mode-${m}`
+        modes.appendChild(option)
+    }
+    paintHelp()
+    box.appendChild(modes)
+    box.appendChild(help)
+    const numbers = el('div', 'numbers')
+    numbers.appendChild(field('Rounds', numberInput(config.rounds, 1, MAX_ROUNDS, 'party-rounds', n => { config.rounds = n ?? 0 })))
+    numbers.appendChild(field('Seconds a round', numberInput(config.playSeconds ?? 180, 30, 3600, 'party-play-seconds', n => { config.playSeconds = n })))
+    numbers.appendChild(field('Seconds to propose', numberInput(config.proposeSeconds ?? 60, 15, 3600, 'party-propose-seconds', n => { config.proposeSeconds = n })))
+    numbers.appendChild(field('Pause between rounds', numberInput(config.pauseSeconds ?? 10, 3, 120, 'party-pause-seconds', n => { config.pauseSeconds = n })))
+    box.appendChild(numbers)
+    const players = view.players.filter(p => !p.removed).length
+    const launch = button('primary', 'LAUNCH', () => {
+        if (!config.modes.length) {
+            toast('Choose one mode at least')
+            return
+        }
+        if (!Number.isInteger(config.rounds) || config.rounds < 1 || config.rounds > MAX_ROUNDS) {
+            toast(`From 1 to ${MAX_ROUNDS} rounds`)
+            return
+        }
+        void act('/matches', config)
+    })
+    launch.disabled = players < 2
+    launch.dataset.testid = 'party-launch'
+    box.appendChild(launch)
+    box.appendChild(el('p', 'hint', players < 2 ? 'Waiting for somebody to join…' : `It is played by the ${players} players in the room now.`))
     return box
 }
+
+const history = (view: IRoomView): HTMLElement[] => {
+    if (!view.history.length) return []
+    const list = el('ul', 'results history')
+    list.dataset.testid = 'party-history'
+    for (const m of view.history) {
+        const item = el('li')
+        item.appendChild(el('span', 'name', `Match ${m.number}`))
+        const outcome = m.status === EMatchStatus.PLAYING ? 'playing' : m.status === EMatchStatus.CANCELLED ? 'stopped' : m.winners.length ? `won by ${m.winners.map(nameOf).join(', ')}` : 'nobody scored'
+        item.appendChild(el('span', undefined, outcome))
+        list.appendChild(item)
+    }
+    return [el('h3', undefined, 'Matches'), list]
+}
+
+// The last match, over: its final standings and its rounds.
+const finalOf = (match: IMatchView): HTMLElement[] => {
+    const parts: HTMLElement[] = []
+    const title = el('h2', undefined, match.status === EMatchStatus.CANCELLED ? `Match ${match.number} was stopped` : `Match ${match.number}: final standings`)
+    title.dataset.testid = 'party-final'
+    parts.push(title)
+    parts.push(standingsList(match.standings))
+    for (const round of match.rounds.filter(r => r.status === ERoundStatus.CLOSED || r.status === ERoundStatus.SKIPPED)) parts.push(roundCard(round))
+    return parts
+}
+
+const between = (view: IRoomView): HTMLElement[] => {
+    const parts: HTMLElement[] = []
+    if (view.me.removed) parts.push(el('p', 'error', 'The host took you out of this room.'))
+    if (view.match) parts.push(...finalOf(view.match))
+    if (view.me.host) parts.push(matchSetup(view))
+    else parts.push(el('p', 'hint waiting', view.match ? 'Waiting for the host to launch another match…' : 'Waiting for the host to launch a match…'))
+    parts.push(invite(view))
+    parts.push(...playersList(view))
+    parts.push(...history(view))
+    if (view.me.host) parts.push(button('secondary', 'Close the room', () => confirmThen('Close the room for everybody?', () => void act('/close'))))
+    return parts
+}
+
+// ── The match being played ────────────────────────────────────────────────────────────────────────
 
 const proposeForm = (round: IRoundView): HTMLElement => {
     const box = el('section', 'round-card propose')
@@ -370,30 +477,27 @@ const proposeForm = (round: IRoundView): HTMLElement => {
 const waitingFor = (round: IRoundView): HTMLElement => {
     const box = el('section', 'round-card')
     const head = el('div', 'round-head')
-    head.appendChild(el('strong', undefined, `${nameOf(round.proposerSeat)} is choosing a word…`))
+    head.appendChild(el('strong', undefined, `${roundTitle(round)}: ${nameOf(round.proposerSeat)} is choosing a word…`))
     head.appendChild(countdown(round.deadline))
     box.appendChild(head)
     return box
 }
 
-// The board of the round the player is playing now (live: the open one; WINDOW: the one they opened).
+// The round the player is playing now: the open one, if they play it and have not finished it.
 const playingRound = (view: IRoomView): IRoundView | undefined => {
-    const playable = (r: IRoundView): boolean => {
+    const match = view.match
+    if (!match || match.status !== EMatchStatus.PLAYING || view.me.removed) return undefined
+    return match.rounds.find(r => {
         const mine = r.results.find(x => x.seat === view.me.seat)
-        return r.status === ERoundStatus.PLAYING && mine?.state !== EPlayState.SITTING_OUT && r.mine?.over !== true && !view.me.removed
-    }
-    if (view.mode === EPartyMode.WINDOW) {
-        const chosen = view.rounds.find(r => r.number === chosenRound)
-        return chosen && playable(chosen) && chosen.mine ? chosen : undefined
-    }
-    return view.rounds.find(playable)
+        return r.status === ERoundStatus.PLAYING && mine !== undefined && mine.state !== EPlayState.SITTING_OUT && r.mine?.over !== true
+    })
 }
 
 const boardCard = (round: IRoundView): HTMLElement => {
     const box = el('section', 'game party-game')
     box.dataset.testid = 'party-board'
     const head = el('div', 'round-head')
-    head.appendChild(el('strong', undefined, `Round ${round.number} · word by ${nameOf(round.proposerSeat)}`))
+    head.appendChild(el('strong', undefined, roundTitle(round)))
     head.appendChild(countdown(round.deadline))
     box.appendChild(head)
     box.appendChild(board)
@@ -405,7 +509,7 @@ const gameOf = (round: IRoundView) => round.mine ?? { guesses: [], hints: [], ov
 
 const paintGame = (round: IRoundView, reveal?: number): void => {
     const game = gameOf(round)
-    paintBoardOf(board, game, typed, reveal)
+    paintBoardOf(board, game, typed, reveal, round.maxAttempts)
     paintKeyboardOf(keyboard, game, { letter: addLetter, enter: () => void submit(), remove: removeLetter })
 }
 
@@ -445,11 +549,11 @@ const submit = async (): Promise<void> => {
             return
         }
         typed = ''
-        const after = reply.room.rounds.find(r => r.number === round.number)
+        const after = reply.room.match?.rounds.find(r => r.number === round.number)
         if (after?.mine?.over) {
             if (after.mine.won) toast('Well done!')
             // the row turns, then the round's card says the word: what the stream says meanwhile waits for it
-            paintBoardOf(board, gameOf(after), '', row)
+            paintBoardOf(board, gameOf(after), '', row, after.maxAttempts)
             const ms = FLIP_STEP_MS * (WORD_LENGTH - 1) + FLIP_MS + 600
             heldUntil = Date.now() + ms
             held = reply.room
@@ -470,58 +574,47 @@ const submit = async (): Promise<void> => {
     }
 }
 
-const playing = (view: IRoomView, reveal?: number): HTMLElement[] => {
+const playing = (view: IRoomView, match: IMatchView, reveal?: number): HTMLElement[] => {
     const parts: HTMLElement[] = []
+    const done = match.rounds.filter(r => r.status === ERoundStatus.CLOSED || r.status === ERoundStatus.SKIPPED)
     const top = el('div', 'room-top')
-    top.appendChild(el('span', 'hint', MODE_LABEL[view.mode]))
-    if (view.mode === EPartyMode.WINDOW && view.windowEndsAt) {
-        const left = el('span', 'hint', 'Closes in ')
-        left.appendChild(countdown(view.windowEndsAt))
-        top.appendChild(left)
-    }
+    top.appendChild(el('span', 'hint', `Match ${match.number} · ${done.length}/${match.rounds.length} rounds played`))
+    if (view.me.host) top.appendChild(button('secondary small', 'Stop', () => confirmThen('Stop the match for everybody? What was played keeps its points.', () => void act('/matches/current/cancel'))))
     parts.push(top)
     if (view.me.removed) parts.push(el('p', 'error', 'The host took you out of this room.'))
+    else if (!match.seats.includes(view.me.seat)) parts.push(el('p', 'hint', 'You came in during this match: you play from the next one.'))
 
-    const proposing = view.rounds.find(r => r.status === ERoundStatus.PROPOSING)
-    if (proposing && !view.me.removed) parts.push(proposing.proposerSeat === view.me.seat ? proposeForm(proposing) : waitingFor(proposing))
-
+    const proposing = match.rounds.find(r => r.status === ERoundStatus.PROPOSING)
+    const open = match.rounds.find(r => r.status === ERoundStatus.PLAYING)
     const current = playingRound(view)
-    if (current) {
+    if (proposing) parts.push(proposing.proposerSeat === view.me.seat && !view.me.removed ? proposeForm(proposing) : waitingFor(proposing))
+    else if (current) {
         parts.push(boardCard(current))
         paintGame(current, reveal)
     }
-    // the open rounds the player is not playing now: theirs to open (WINDOW), or to watch
-    for (const round of view.rounds.filter(r => r.status === ERoundStatus.PLAYING && r !== current)) {
-        const card = roundCard(round, `Round ${round.number} · word by ${nameOf(round.proposerSeat)}`)
-        card.querySelector('.round-head')?.appendChild(countdown(view.mode === EPartyMode.WINDOW ? undefined : round.deadline))
-        const mine = round.results.find(x => x.seat === view.me.seat)
-        if (view.mode === EPartyMode.WINDOW && mine && mine.state !== EPlayState.SITTING_OUT && round.mine?.over !== true && !view.me.removed) {
-            const open = button('primary', round.mine ? 'CONTINUE' : 'PLAY', () => {
-                chosenRound = round.number
-                typed = ''
-                if (round.mine) update(view)
-                else void act(`/rounds/${round.number}/open`)
-            })
-            open.dataset.testid = `party-open-${round.number}`
-            card.appendChild(open)
-        }
-        parts.push(card)
+    else if (open) parts.push(roundCard(open))
+    else if (match.nextRoundAt) {
+        // the pause: the round just played and the standings, until the next one starts by itself
+        const last = done[done.length - 1]
+        const pause = el('section', 'round-card pause')
+        pause.dataset.testid = 'party-pause'
+        const head = el('div', 'round-head')
+        head.appendChild(el('strong', undefined, `After round ${last?.number ?? 0}: the next starts in`))
+        head.appendChild(countdown(match.nextRoundAt))
+        pause.appendChild(head)
+        parts.push(pause)
+        if (last) parts.push(roundCard(last))
     }
     parts.push(el('h3', undefined, 'Standings'))
-    parts.push(standings(view.players))
-    const closed = view.rounds.filter(r => r.status === ERoundStatus.CLOSED).reverse()
-    for (const round of closed) parts.push(roundCard(round, `Round ${round.number} · by ${nameOf(round.proposerSeat)}`))
+    parts.push(standingsList(match.standings))
+    for (const round of [...done].reverse().filter(r => r !== done[done.length - 1] || !match.nextRoundAt)) parts.push(roundCard(round))
     return parts
 }
 
-const over = (view: IRoomView): HTMLElement[] => {
-    const parts: HTMLElement[] = []
-    parts.push(el('h2', undefined, view.status === ERoomStatus.CANCELLED ? 'The room was cancelled' : 'Final standings'))
-    parts.push(standings(view.players))
-    for (const round of view.rounds) {
-        const title = round.status === ERoundStatus.SKIPPED ? `Round ${round.number} · ${nameOf(round.proposerSeat)} gave no word` : `Round ${round.number} · by ${nameOf(round.proposerSeat)}`
-        parts.push(roundCard(round, title))
-    }
+const closed = (view: IRoomView): HTMLElement[] => {
+    const parts: HTMLElement[] = [el('h2', undefined, 'The room is closed')]
+    if (view.match) parts.push(...finalOf(view.match))
+    parts.push(...history(view))
     const again = button('primary', 'NEW ROOM', () => {
         if (seat) forgetRoom(seat.token)
         go('#/party')
@@ -534,38 +627,41 @@ const over = (view: IRoomView): HTMLElement[] => {
 const paint = (reveal?: number): void => {
     if (!active || !room) return
     const view = room
-    const title = view.status === ERoomStatus.LOBBY ? 'Room' : `Room · ${view.rounds.filter(r => r.status === ERoundStatus.CLOSED || r.status === ERoundStatus.SKIPPED).length}/${view.rounds.length}`
+    const match = view.match?.status === EMatchStatus.PLAYING ? view.match : undefined
     const content = el('section', 'room')
     content.dataset.testid = 'party-room'
     content.dataset.status = view.status
-    switch (view.status) {
-        case ERoomStatus.LOBBY:
-            content.appendChild(lobby(view))
-            break
-        case ERoomStatus.PLAYING:
-            content.append(...playing(view, reveal))
-            break
-        default:
-            content.append(...over(view))
+    content.dataset.match = match ? 'playing' : 'none'
+    let title = 'Room'
+    if (view.status === ERoomStatus.CLOSED) content.append(...closed(view))
+    else if (match) {
+        title = `Match ${match.number}`
+        content.append(...playing(view, match, reveal))
     }
-    // a field with the focus keeps it (on a phone, losing it closes the keyboard)
-    const focused = document.activeElement instanceof HTMLInputElement && app.contains(document.activeElement) ? document.activeElement.dataset.testid : undefined
+    else content.append(...between(view))
+    // a text field with the focus keeps it, and its caret (on a phone, losing it closes the keyboard)
+    const focused = document.activeElement instanceof HTMLInputElement && app.contains(document.activeElement) ? document.activeElement : undefined
+    const focusedId = focused?.dataset.testid
+    const caret = focused?.type === 'text' ? focused.selectionStart : null
     app.replaceChildren(header(title), content)
-    if (focused) {
-        const again = app.querySelector<HTMLInputElement>(`input[data-testid="${focused}"]`)
+    if (focusedId) {
+        const again = app.querySelector<HTMLInputElement>(`input[data-testid="${focusedId}"]`)
         again?.focus()
-        again?.setSelectionRange(again.value.length, again.value.length)
+        if (again?.type === 'text' && caret !== null) again.setSelectionRange(caret, caret)
     }
 }
 
 const update = (view: IRoomView, reveal?: number): void => {
     // a word typed for a round that is no longer the one on the board is dropped
     const before = room ? playingRound(room)?.number : undefined
+    const matchBefore = room?.match?.number
     room = view
     skew = Date.parse(view.now) - Date.now()
-    if (playingRound(view)?.number !== before) typed = ''
-    // over: nothing else will come
-    if (view.status === ERoomStatus.FINISHED || view.status === ERoomStatus.CANCELLED) {
+    if (playingRound(view)?.number !== before || view.match?.number !== matchBefore) typed = ''
+    // a new match launched: the next set-up starts again from it
+    if (view.match?.number !== matchBefore && view.match?.status === EMatchStatus.PLAYING) setup = undefined
+    // closed: nothing else will come
+    if (view.status === ERoomStatus.CLOSED) {
         stream?.close()
         stream = undefined
     }
@@ -573,15 +669,14 @@ const update = (view: IRoomView, reveal?: number): void => {
 }
 
 const STREAM_RETRY_MS = 3000
-const isLiveRoom = (view: IRoomView | undefined): boolean => view?.status === ERoomStatus.LOBBY || view?.status === ERoomStatus.PLAYING
 
 /*
     The room, live (D25). Every connection starts with the whole room, so a reconnection is enough to catch up. The
     browser retries a dropped stream by itself, but one it CLOSED (an error answer on the way back, a proxy) never
-    comes back: it is opened again here, while the room is on screen and not over.
+    comes back: it is opened again here, while the room is on screen and open.
 */
 const openStream = (mySeat: { token: string, playerId: string }): void => {
-    if (!isLiveRoom(room)) return
+    if (room?.status !== ERoomStatus.OPEN) return
     stream = roomStream(mySeat.token, mySeat.playerId)
     const mine = stream
     mine.addEventListener('room', (e) => {
@@ -622,7 +717,6 @@ export const renderRoom = (frame: HTMLElement, frameHeader: THeader): void => {
     header = frameHeader
     seat = currentSeat()
     room = undefined
-    chosenRound = undefined
     if (!seat) {
         go('#/party')
         return

@@ -324,6 +324,12 @@ button {
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mode { padding: 10px; border-radius: var(--radius); background: var(--key-used); border: 2px solid var(--tile-border); color: var(--text-dim); }
 .mode.selected { border-color: var(--correct-top); color: var(--text); }
+.mode-help { padding-left: 18px; }
+.numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.numbers .field input { padding: 8px 10px; }
+.match-setup .primary, .invite .links { align-self: center; }
+.secondary.small { padding: 4px 12px; font-size: 0.8rem; }
+.waiting { text-align: center; }
 
 .room { width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 24px; }
 .room-top { display: flex; justify-content: space-between; align-items: center; }
@@ -331,8 +337,7 @@ button {
 
 .players, .standings, .results { list-style: none; margin: 0; padding: 0; }
 .players li, .standings li, .results li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--tile-border); }
-.standings { counter-reset: place; }
-.standings li::before { counter-increment: place; content: counter(place) "."; width: 1.6em; color: var(--text-dim); }
+.standings li .place { width: 1.8em; color: var(--text-dim); }
 .standings li .name, .results li .name, .players li .name { flex: 1; }
 .standings li.me { color: var(--present-top); }
 .results li { font-size: 0.9rem; color: var(--text-dim); }
