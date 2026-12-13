@@ -1,6 +1,7 @@
 import { EDleStatus, IWordmasterWord } from '../../common/WordmasterTypes'
+import { IDrawnWord } from '../party/RoomEngine'
 import { getDb } from './Connection'
-import { TABLE_WORDS } from './Schema'
+import { TABLE_CALENDAR, TABLE_WORDS } from './Schema'
 
 /*
     The dictionary (RF15). Words arrive already normalized and checked by whoever adds them (the importer, the
@@ -107,3 +108,21 @@ export const setDleStatus = async (word: string, status: EDleStatus, now: Date =
 // The words the DLE could not be asked about go back to the queue. How many.
 export const requeueUnknown = async (): Promise<number> =>
     getDb()(TABLE_WORDS).where({ dle_status: EDleStatus.UNKNOWN }).update({ dle_status: EDleStatus.PENDING })
+
+/*
+    F6b: the words of a party match's rounds, as the day's draw takes them (D17): solutions the DLE did not say are
+    missing, the verified first, never one of the calendar (a match never spoils a day) nor one in 'exclude' (the
+    room's words already played). All different; fewer than asked if the dictionary has no more.
+*/
+export const drawPartyWords = async (count: number, exclude: string[]): Promise<IDrawnWord[]> => {
+    if (count <= 0) return []
+    const db = getDb()
+    return db(TABLE_WORDS)
+        .select('word', 'display')
+        .where('is_solution', true)
+        .whereNot('dle_status', EDleStatus.MISSING)
+        .whereNotIn('word', db(TABLE_CALENDAR).select('word'))
+        .whereNotIn('word', exclude)
+        .orderByRaw('(dle_status = ?) desc, random()', [EDleStatus.VERIFIED])
+        .limit(count)
+}

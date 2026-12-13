@@ -9,16 +9,13 @@ import { TABLE_ROOMS } from './Schema'
     moving at the same moment are applied one after the other, never one over the other.
 */
 
-const ACTIVE = [ERoomStatus.LOBBY, ERoomStatus.PLAYING]
-
 const columnsOf = (room: IStoredRoom) => ({
     code: room.code ?? null,
     status: room.status,
-    mode: room.mode,
     host_name: room.players.find(p => p.host)?.name ?? '',
     players: room.players.filter(p => !p.removed).length,
     created_at: room.createdAt,
-    ended_at: room.endedAt ?? null,
+    closed_at: room.closedAt ?? null,
     next_deadline: nextDeadline(room) ?? null,
     state_json: JSON.stringify(room)
 })
@@ -35,7 +32,7 @@ export const readRoom = async (token: string): Promise<IStoredRoom | undefined> 
     return row ? JSON.parse(row.state_json) as IStoredRoom : undefined
 }
 
-// The token of a room by its short code (P4 b), which only exists while players may join.
+// The token of a room by its short code (P4 b), which only exists while the room is open.
 export const tokenOfCode = async (code: string): Promise<string | undefined> => {
     const row: { token: string } | undefined = await getDb()(TABLE_ROOMS).select('token').where({ code }).first()
     return row?.token
@@ -56,25 +53,25 @@ export const withRoom = async <T>(token: string, change: (room: IStoredRoom) => 
     })
 
 export const countActiveRooms = async (): Promise<number> => {
-    const row: { n?: string | number } | undefined = await getDb()(TABLE_ROOMS).count({ n: '*' }).whereIn('status', ACTIVE).first()
+    const row: { n?: string | number } | undefined = await getDb()(TABLE_ROOMS).count({ n: '*' }).where('status', ERoomStatus.OPEN).first()
     return Number(row?.n ?? 0)
 }
 
 // The rooms whose clock has something to do.
 export const dueRooms = async (now: Date): Promise<string[]> => {
-    const rows: { token: string }[] = await getDb()(TABLE_ROOMS).select('token').whereIn('status', ACTIVE).where('next_deadline', '<=', now.toISOString())
+    const rows: { token: string }[] = await getDb()(TABLE_ROOMS).select('token').where('status', ERoomStatus.OPEN).where('next_deadline', '<=', now.toISOString())
     return rows.map(r => r.token)
 }
 
-// RF27: the active rooms first, then the latest.
+// RF27: the open rooms first, then the latest.
 export const listRooms = async (limit: number): Promise<IRoomSummary[]> => {
     const rows: { state_json: string }[] = await getDb()(TABLE_ROOMS)
         .select('state_json')
-        .orderByRaw('(status in (?, ?)) desc, created_at desc', ACTIVE)
+        .orderByRaw('(status = ?) desc, created_at desc', [ERoomStatus.OPEN])
         .limit(limit)
     return rows.map(r => summaryOf(JSON.parse(r.state_json) as IStoredRoom))
 }
 
-// D24: what ended before the cutoff goes, everything in it. How many rooms.
-export const deleteEndedBefore = async (cutoff: Date): Promise<number> =>
-    getDb()(TABLE_ROOMS).whereNotIn('status', ACTIVE).where('ended_at', '<', cutoff.toISOString()).delete()
+// D24: what closed before the cutoff goes, everything in it. How many rooms.
+export const deleteClosedBefore = async (cutoff: Date): Promise<number> =>
+    getDb()(TABLE_ROOMS).where('status', ERoomStatus.CLOSED).where('closed_at', '<', cutoff.toISOString()).delete()
