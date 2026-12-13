@@ -116,14 +116,19 @@ button {
 .bar-actions { display: flex; gap: 4px; }
 
 .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 40px;
     height: 40px;
+    padding: 0;
     border-radius: 50%;
     background: transparent;
-    font-size: 1.2rem;
-    font-weight: 700;
     color: var(--text-dim);
 }
+.icon-button:hover { background: rgba(255, 255, 255, 0.08); }
+/* MUI's size: 24 px on a 24×24 box, in the button's colour */
+.icon-button svg { width: 24px; height: 24px; fill: currentColor; }
 
 /* ── Game ────────────────────────────────────────────────────────────────────────────────── */
 
@@ -259,13 +264,18 @@ button {
 .solution { margin: 4px 0; font-family: var(--font); font-size: 2rem; letter-spacing: 0.12em; color: var(--present-top); }
 .rae { display: inline-block; margin-bottom: 12px; color: var(--tile-active); }
 
+/* The end of the game: its two buttons side by side, centred, of the same size and type. */
+.sheet-actions { display: flex; justify-content: center; gap: 12px; margin: 24px 0 8px; }
+.sheet-actions button { flex: 1; max-width: 200px; min-width: 0; padding: 12px 20px; font-family: var(--font); font-size: 1.05rem; letter-spacing: 0.04em; }
+.sheet-panel .game-of-the-day { margin: 8px 0 0; color: var(--text-dim); font-size: 0.9rem; }
+
 /* ── Statistics and pages ────────────────────────────────────────────────────────────────── */
 
 .page { width: 100%; padding: 8px 4px 24px; line-height: 1.5; }
 .page h2 { font-family: var(--font); }
 
 .stats { width: 100%; text-align: left; }
-.stats h2 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+.stats h2 { margin: 20px 0 8px; font-size: 0.95rem; text-align: center; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
 
 .stats-numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
 .stat strong { display: block; font-family: var(--font); font-size: 1.8rem; }

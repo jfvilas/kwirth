@@ -5,7 +5,7 @@ import {
 import { normalizeWord } from '../common/Engine'
 import { isError, partyCall, roomStream } from './Api'
 import { currentSeat, enterRoom, forgetRoom, loadName, saveName } from './Player'
-import { FLIP_MS, FLIP_STEP_MS, REJECTION_TEXT, button, el, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
+import { FLIP_MS, FLIP_STEP_MS, ICON_CLOSE, REJECTION_TEXT, button, el, iconButton, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
 
 /*
     F6 — the party rooms in the SPA (PRD §11, F6b). Two screens: #/party (create a room, or join one with its code
@@ -344,7 +344,7 @@ const playersList = (view: IRoomView): HTMLElement[] => {
         const item = el('li')
         const notes = [p.host ? ' (host)' : '', p.seat === view.me.seat ? ' · you' : '', match && !match.seats.includes(p.seat) ? ' · next match' : '']
         item.appendChild(el('span', 'name', `${p.name}${notes.join('')}`))
-        if (view.me.host && !p.host) item.appendChild(button('icon-button', '✕', () => confirmThen(`Remove ${p.name}?`, () => void act('/remove', { seat: p.seat })), `Remove ${p.name}`))
+        if (view.me.host && !p.host) item.appendChild(iconButton(ICON_CLOSE, () => confirmThen(`Remove ${p.name}?`, () => void act('/remove', { seat: p.seat })), `Remove ${p.name}`))
         list.appendChild(item)
     }
     return [el('h3', undefined, `Players (${inRoom.length})`), list]

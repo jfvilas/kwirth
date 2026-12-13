@@ -3,7 +3,7 @@ import { normalizeWord } from '../common/Engine'
 import { getToday, isError, postGuess } from './Api'
 import { loadGame, loadStats, saveGame, saveStats, shareText, withFinishedGame } from './Player'
 import { ESpaScreen, IPlayerStats, IStoredGame } from './Types'
-import { FLIP_MS, FLIP_STEP_MS, REJECTION_TEXT, button, el, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
+import { FLIP_MS, FLIP_STEP_MS, ICON_BACK, ICON_HELP, ICON_STATS, REJECTION_TEXT, button, el, iconButton, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
 import { leaveParty, renderParty, renderRoom, resyncRoom, roomInUrl } from './Party'
 
 /*
@@ -38,11 +38,11 @@ const screenOf = (hash: string): ESpaScreen => {
 
 const header = (title: string): HTMLElement => {
     const bar = el('header', 'bar')
-    bar.appendChild(button('icon-button', '‹', () => go(ESpaScreen.LANDING), 'Back'))
+    bar.appendChild(iconButton(ICON_BACK, () => go(ESpaScreen.LANDING), 'Back'))
     bar.appendChild(el('h1', undefined, title))
     const right = el('div', 'bar-actions')
-    right.appendChild(button('icon-button', '?', () => go(ESpaScreen.HELP), 'How to play'))
-    right.appendChild(button('icon-button', '▮▮', () => go(ESpaScreen.STATS), 'Statistics'))
+    right.appendChild(iconButton(ICON_HELP, () => go(ESpaScreen.HELP), 'How to play'))
+    right.appendChild(iconButton(ICON_STATS, () => go(ESpaScreen.STATS), 'Statistics'))
     bar.appendChild(right)
     return bar
 }
@@ -220,7 +220,7 @@ const endSheet = (finished: IStoredGame): void => {
         panel.appendChild(rae)
     }
     panel.appendChild(statsBlock(loadStats(), finished.won ? finished.guesses.length : undefined))
-    const actions = el('div', 'links')
+    const actions = el('div', 'sheet-actions')
     actions.appendChild(button('primary', 'SHARE', () => void share(finished)))
     actions.appendChild(button('secondary', 'Close', () => sheet.remove()))
     panel.appendChild(actions)
