@@ -26,8 +26,8 @@ export const defaultSettings = (now: Date = new Date()): IWordmasterSettings => 
 const PARTY_LIMITS: [keyof IWordmasterSettings, string, number, number][] = [
     ['partyMaxPlayers', 'The players per room', 2, 100],
     ['partyRoomsPerClientPerDay', 'The rooms a player may create a day', 1, 1000],
-    ['partyMaxActiveRooms', 'The active rooms', 1, 10000],
-    ['partyRetentionDays', 'The days a finished room is kept', 1, 365]
+    ['partyMaxActiveRooms', 'The open rooms', 1, 10000],
+    ['partyRetentionDays', 'The days a closed room is kept', 1, 365]
 ]
 
 // What is wrong with some settings, in words for the admin; undefined when they are fine.

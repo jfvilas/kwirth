@@ -82,29 +82,38 @@ export interface IRevealedWord {
     raeUrl: string
 }
 
-// ── F6: party mode (PRD §11) — PENDING VALIDATION, see docs/plan/PLAN.md "Tipos nuevos de F6" ─────────────
+// ── F6: party rooms and matches (PRD §11; F6b, types validated 2026-12-13) ────────────────────────
 
 export const ROOMS = '/rooms'                   // under API_V1
 export const PLAYER_HEADER = 'x-wordmaster-player'  // the player's id; the SSE stream takes it as ?player=
 
-// D20: the four ways to play a room.
+/*
+    The ways a round is played and scored. A match rotates through the ones its host chose, in this order. Every
+    round is live: it ends when everybody finished or its time is over. Points by place (1st = N, 2nd = N-1…; N = the
+    players of the round), a failure 0, ties share the place; BASE gives N to every winner.
+*/
 export enum EPartyMode {
-    TOGETHER = 'together',          // live, everybody the same round, max playSeconds: won → fewer tries → less time
-    WINDOW = 'window',              // rounds open as they are proposed, each played whenever until the window closes
-    FASTEST = 'fastest',            // live race: the round closes at the first win, which takes the only point
-    FEWEST = 'fewest'               // live, max playSeconds: by tries only, ties share the place
+    BASE = 'base',                  // fixed: N to everyone who wins in time
+    FEWEST = 'fewest',              // places by tries
+    FASTEST = 'fastest',            // places by time only; the round waits for everybody
+    SHRINKING = 'shrinking',        // places by tries; 6, 5, 4, 3, 2 tries each time it comes up
+    PROPOSED = 'proposed'           // a player writes the word (checked, no suggestions); places by tries
 }
 
 export enum ERoomStatus {
-    LOBBY = 'lobby',                // players join (token or code)
-    PLAYING = 'playing',            // started: nobody joins any more
+    OPEN = 'open',                  // players join; matches are played
+    CLOSED = 'closed'               // by the host, the console, or a day with no match
+}
+
+export enum EMatchStatus {
+    PLAYING = 'playing',
     FINISHED = 'finished',
-    CANCELLED = 'cancelled'
+    CANCELLED = 'cancelled'         // the host, the console, or the room closing stopped it
 }
 
 export enum ERoundStatus {
     WAITING = 'waiting',            // not its turn yet
-    PROPOSING = 'proposing',        // its proposer has until 'deadline' to give a word
+    PROPOSING = 'proposing',        // PROPOSED: its proposer has until 'deadline' to give a word
     PLAYING = 'playing',            // open until 'deadline'
     CLOSED = 'closed',              // played: its points are given
     SKIPPED = 'skipped'             // its proposer gave no word in time (D19)
@@ -119,13 +128,18 @@ export enum EPlayState {
     LOST = 'lost'                   // out of tries, or the round closed before they won
 }
 
-// POST /rooms (RF20)
+// POST /rooms (RF20): the room only; its matches are set up later
 export interface ICreateRoomRequest {
     name: string                    // the host's visible name
-    mode: EPartyMode
-    proposeSeconds?: number         // D19: 60 live, 900 in WINDOW by default
-    playSeconds?: number            // live modes: 180 by default
-    windowMinutes?: number          // WINDOW: 240 by default
+}
+
+// POST /rooms/:token/matches (the host): set up and launched at once
+export interface IMatchConfig {
+    modes: EPartyMode[]             // ≥1, no repeats; the rounds rotate through them in the enum's order
+    rounds: number                  // 1..50
+    playSeconds?: number            // each round's max time: 180 by default
+    proposeSeconds?: number         // PROPOSED rounds: 60 by default
+    pauseSeconds?: number           // the standings between rounds: 10 by default
 }
 
 // POST /rooms/join (RF21): 'room' is the token or the short code (P4 b).
@@ -143,17 +157,14 @@ export interface IRoomEntry {
 // The room as ONE player sees it: never another player's id, never a word before its time (D26).
 export interface IRoomView {
     token: string
-    code?: string                   // while players may join
-    mode: EPartyMode
+    code?: string                   // while OPEN
     status: ERoomStatus
     now: string                     // the server's clock (ISO), for the countdowns
-    proposeSeconds: number
-    playSeconds: number
-    windowMinutes: number
-    windowEndsAt?: string           // WINDOW, once started
     me: IRoomPlayer
     players: IRoomPlayer[]          // by seat
-    rounds: IRoundView[]            // in turn order, once started
+    match?: IMatchView              // the one playing, or the last one played
+    lastConfig?: IMatchConfig       // to launch the next one as it was
+    history: IMatchSummary[]        // the room's matches, newest first
 }
 
 export interface IRoomPlayer {
@@ -161,16 +172,41 @@ export interface IRoomPlayer {
     name: string
     host: boolean
     removed: boolean
+}
+
+export interface IMatchView {
+    number: number                  // 1.. within the room
+    status: EMatchStatus
+    config: IMatchConfig            // with the defaults filled in
+    seats: number[]                 // who plays it: who was in the room at launch
+    rounds: IRoundView[]
+    standings: IStanding[]          // by points, high first
+    nextRoundAt?: string            // during the pause after a round
+}
+
+export interface IStanding {
+    seat: number
     points: number
+    place: number                   // ties share it
+}
+
+export interface IMatchSummary {
+    number: number
+    status: EMatchStatus
+    startedAt: string
+    endedAt?: string
+    winners: number[]               // seats with the most points
 }
 
 export interface IRoundView {
     number: number                  // 1..
-    proposerSeat: number
+    mode: EPartyMode
+    maxAttempts: number             // 6, or 6..2 in SHRINKING
+    proposerSeat?: number           // only in PROPOSED rounds
     status: ERoundStatus
     deadline?: string               // ISO: PROPOSING → for the word; PLAYING → when it closes
     word?: IRevealedPartyWord       // to its proposer; to a player who finished it; to all once closed
-    results: IRoundResult[]         // one per player of the room
+    results: IRoundResult[]         // one per player of the match
     mine?: IPartyGame               // the player's own game of this round
 }
 
@@ -184,7 +220,7 @@ export interface IRoundResult {
     seat: number
     state: EPlayState
     attempts?: number               // once won
-    ms?: number                     // once won: from the start of their clock (TOGETHER, WINDOW)
+    ms?: number                     // once won, FASTEST: from the round's opening
     points?: number                 // once the round is closed
 }
 
@@ -193,10 +229,9 @@ export interface IPartyGame {
     hints: EHint[][]
     over: boolean
     won: boolean
-    startedAt?: string              // WINDOW: when they opened it
 }
 
-// POST /rooms/:token/rounds/:n/guess
+// POST /rooms/:token/rounds/:n/guess (a round of the match playing)
 export interface IPartyGuessReply {
     accepted: boolean
     rejection?: EGuessRejection
@@ -207,14 +242,13 @@ export interface IPartyGuessReply {
 export interface IRoomSummary {
     token: string
     code?: string
-    mode: EPartyMode
     status: ERoomStatus
     hostName: string
     players: number
-    rounds: number
+    matches: number
+    playing: boolean                // a match is on now
     createdAt: string
-    startedAt?: string
-    endedAt?: string
+    lastActivityAt: string
 }
 
 export const DEFAULT_PARTY_MAX_PLAYERS = 20
@@ -233,8 +267,8 @@ export interface IWordmasterSettings {
     partyEnabled: boolean           // F6: rooms may be created (the public switch closes them too)
     partyMaxPlayers: number         // F6, D22: players per room
     partyRoomsPerClientPerDay: number   // F6, D22: rooms one client (IP) may create a day
-    partyMaxActiveRooms: number     // F6, D22: rooms not finished at the same time
-    partyRetentionDays: number      // F6, D24: a finished or cancelled room is deleted after these days
+    partyMaxActiveRooms: number     // F6, D22: rooms open at the same time
+    partyRetentionDays: number      // F6, D24: a closed room is deleted after these days
 }
 
 /*
@@ -320,8 +354,8 @@ export enum EWordmasterCommand {
     LOAD_RLA_ES = 'loadrlaes',          // ADMIN (F5): import the bundled RLA-ES lists
     GET_DLE = 'getdle',                 // VIEW (F5): the checker's state
     CHECK_DLE = 'checkdle',             // ADMIN (F5): requeue the UNKNOWN words and (re)start the checker
-    LIST_ROOMS = 'listrooms',           // VIEW (F6): the rooms, the active ones first
-    CANCEL_ROOM = 'cancelroom'          // ADMIN (F6)
+    LIST_ROOMS = 'listrooms',           // VIEW (F6): the rooms, the open ones first
+    CLOSE_ROOM = 'closeroom'            // ADMIN (F6): its match, if any, is cancelled
 }
 
 export enum EWordmasterMessageSubtype {
@@ -351,7 +385,7 @@ export interface IWordmasterRequest extends IInstanceMessage {
     from?: string                       // GET_STATS
     to?: string                         // GET_STATS
     settings?: IWordmasterSettings      // SET_SETTINGS
-    token?: string                      // CANCEL_ROOM
+    token?: string                      // CLOSE_ROOM
 }
 
 export interface IWordmasterResponse extends IInstanceMessage {
