@@ -40,8 +40,9 @@ live, with the standings after every round.
 
 1. Install the plugin from Kwirth's extensions (`@jfvilas/kwirth-plugin-wordmaster`).
 2. Open a `wordmaster` channel (it needs no cluster) and start it.
-3. **Dictionary → Load RLA-ES**: imports the Spanish dictionary that comes with the plugin, about 3 000 base forms
-   as solutions and 1 700 more forms (plurals, feminines) as valid guesses. Then **Load Wiktionary**: about 2 700
+3. **Dictionary → Load RLA-ES**: imports the Spanish dictionary that comes with the plugin: about 1 340 common
+   words as solutions (base forms only, no plural, no conjugation, chosen by frequency) and 3 450 more as valid
+   guesses. Then **Load Wiktionary**: about 2 700
    more words that RLA-ES lacks (pesto, biota…), as **valid guesses only** — never a solution. Neither brings verb
    conjugations: of a verb, only its infinitive. Or import your own lists (one word per line) with **Import**.
 4. **⋮ → Settings**: the time zone (when the day changes), the date of game #1, the page title. The public URLs are
@@ -166,6 +167,9 @@ Errors are always JSON: `{"error":"<code>","message":"…"}`, with `bad-request`
   at your choice. Its license texts and README ship in the package, in `rla-es/`. The lists are derived from its
   hunspell dictionary by `tools/rla-es.mjs` (base forms as solutions, their plurals and feminines as valid
   guesses, no verb conjugation).
+- The solutions are chosen by frequency with **wordfreq** by **Robyn Speer** (https://github.com/rspeer/wordfreq),
+  whose data is under **CC BY-SA 4.0**: only the base forms seen at least once per million words (Zipf ≥ 3) are
+  solutions; the rarer ones stay valid guesses. Attribution in `wordfreq/`.
 - The second list (valid guesses only) comes from the **Spanish Wiktionary** (https://es.wiktionary.org, by its
   contributors), through the **wiktextract** extraction published by **kaikki.org**, and is distributed under
   **CC BY-SA 4.0**. Its license text and attribution ship in the package, in `wiktionary/`. It is derived by

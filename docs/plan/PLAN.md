@@ -501,7 +501,12 @@ días al 100 %, total 97 %).
   consola y espera a «Check again». El sorteo **nunca** elige `missing`, prefiere `verified` y, si no queda ninguna,
   sigue con las no comprobadas (el juego no se para por el DLE). Fijar un día rechaza `missing`.
   Opciones: (a) dejarlo así; (b) pedir a la RAE su API oficial (requiere convenio); (c) quitar el comprobador.
-- **P6 (pregunta para el usuario) — calidad de las soluciones sin el DLE.** Con la heurística salen ~3000
+- ~~**P6**~~ — **cerrada el 2026-12-13: lista curada por frecuencia** (usuario). Soluciones = formas base de RLA-ES
+  (sin plurales ni conjugaciones) + sueltas que Wiktionary da como lema estándar y nunca como forma (ahora, desde,
+  enero), con frecuencia wordfreq (Robyn Speer, CC BY-SA 4.0) **Zipf ≥ 3** (una vez por millón): **1 341
+  soluciones** (antes 3 006); el resto, intentos válidos. Plurales: además, una entrada en -es/-s cuyo singular es
+  otra entrada (buses, meses) no es solución. Lector msgpack propio en `src/tools/Frequency.ts` (sin dependencia).
+- ~~P6 (pregunta original) — calidad de las soluciones sin el DLE.~~ Con la heurística salen ~3000
   soluciones, con alguna rara (jeliz, ragua, deñar). ¿Bastan, o prefieres una lista de soluciones curada a mano
   (p. ej. las 2000 más frecuentes de un corpus) e importada con «Import»?
 - ~~**P7** — faltan palabras comunes (p. ej. *pesto*)~~ — **cerrada el 2026-12-13**: Wiktionary como segunda
