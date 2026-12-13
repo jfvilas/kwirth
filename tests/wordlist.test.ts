@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { expand, parseAff, parseDic } from '../src/tools/Hunspell'
 import { buildWordList } from '../src/tools/WordList'
-import { buildWiktionaryGuesses, wordsOfEntry } from '../src/tools/Wiktionary'
+import { buildWiktionaryGuesses, verbFormsOnly, wordsOfEntry } from '../src/tools/Wiktionary'
 
 /*
     F5: the hunspell reader and the RLA-ES → lists heuristic, on a tiny .aff/.dic written the way es_ES's are.
@@ -83,6 +83,15 @@ test('lists: base forms as solutions, the other forms of 5 letters as guesses', 
     assert.ok(!guesses.includes('papel'), 'a solution is not repeated as a guess')
 })
 
+test('lists: no verb conjugation — of a verb its infinitive; loose forms named as verb forms are dropped', () => {
+    // R (-o, -amos) is a conjugation: every rule from an infinitive, none going on with a plural
+    const [solutions, guesses] = buildWordList([DIC, 'llamar/R', 'cantar/R', 'canto/S'].join('\n'), AFF, new Set(['DARAN']))
+    assert.ok(!guesses.includes('llamo') && !solutions.includes('llamo'), 'llamo: a conjugation, gone')
+    assert.ok(solutions.includes('canto'), 'canto stays: a noun of its own, though cantar conjugates to it too')
+    assert.ok(!guesses.includes('darán'), 'a loose conjugation that the other source names goes')
+    assert.ok(guesses.includes('atlas'), 'a loose word that is no verb form stays')
+})
+
 // Lines the way kaikki.org's extraction of the Spanish Wiktionary writes them (fields cut down to what is read).
 const WIKTIONARY = [
     { word: 'pesto', pos: 'noun', lang_code: 'es', senses: [{ glosses: ['Salsa'] }], forms: [{ form: 'pestos', tags: ['plural'] }] },
@@ -104,6 +113,16 @@ const WIKTIONARY = [
 test('Wiktionary: Spanish words of 5 letters, no conjugations, no proper nouns, none RLA-ES already has', () => {
     const guesses = buildWiktionaryGuesses([...WIKTIONARY, 'not json'], new Set(['PAPEL']))
     assert.deepEqual(guesses, ['biota', 'cazar', 'pesto', 'yurta'])
+})
+
+test('Wiktionary: the words that are only ever a verb form', () => {
+    const extra = [
+        { word: 'darán', pos: 'verb', lang_code: 'es', senses: [{ tags: ['form-of'] }] },
+        { word: 'canto', pos: 'verb', lang_code: 'es', senses: [{ tags: ['form-of'] }] },
+        { word: 'canto', pos: 'noun', lang_code: 'es' }
+    ].map(o => JSON.stringify(o))
+    // darán, logué, plegá, amado: verb forms only; canto is a noun too; vapeé is in a verb's own table only
+    assert.deepEqual([...verbFormsOnly([...WIKTIONARY, ...extra])].sort(), ['AMADO', 'DARAN', 'LOGUE', 'PLEGA'])
 })
 
 test('Wiktionary: a verb gives its infinitive only; a noun its forms', () => {

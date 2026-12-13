@@ -206,10 +206,15 @@ test('RLA-ES: the bundled lists load as solutions and guesses', async () => {
     assert.equal(loaded.subtype, EWordmasterMessageSubtype.IMPORT)
     assert.deepEqual(loaded.importResult?.rejected, [])
     assert.ok((loaded.counts?.solutions ?? 0) > 2500, `solutions: ${loaded.counts?.solutions}`)
-    assert.ok((loaded.counts?.words ?? 0) > 8000, `words: ${loaded.counts?.words}`)
+    assert.ok((loaded.counts?.words ?? 0) > 4500, `words: ${loaded.counts?.words}`)
     // a base form is a solution, its plural only a guess
     assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'campo' })).words?.find(w => w.word === 'CAMPO')?.isSolution, true)
     assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'gatos' })).words?.find(w => w.word === 'GATOS')?.isSolution, false)
+    // no verb conjugation (the user: «no valen»), regular or loose; the infinitive stays
+    assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'cazar' })).words?.find(w => w.word === 'CAZAR')?.isSolution, true)
+    for (const conjugated of ['COMES', 'DARAN', 'DIERA', 'CORRE']) {
+        assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: conjugated })).words?.some(w => w.word === conjugated), false, conjugated)
+    }
 })
 
 test('Wiktionary: the bundled list loads as valid guesses only, and never demotes a solution', async () => {
