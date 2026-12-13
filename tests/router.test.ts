@@ -163,7 +163,12 @@ test('page: the SPA, which no other site may frame (D16)', async () => {
     assert.equal(res.headers.get('x-frame-options'), 'DENY')
     assert.match(res.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
     const html = await res.text()
-    assert.match(html, /<script src="app\.js\?v=/)
+    // Named by their content, not by the version: a CDN that caches them for hours never serves an old app.js.
+    const jsStamp = (html.match(/<script src="app\.js\?v=([0-9a-f]+)"/) ?? [])[1]
+    const cssStamp = (html.match(/<link rel="stylesheet" href="app\.css\?v=([0-9a-f]+)"/) ?? [])[1]
+    assert.match(jsStamp ?? '', /^[0-9a-f]{12}$/)
+    assert.match(cssStamp ?? '', /^[0-9a-f]{12}$/)
+    assert.notEqual(jsStamp, cssStamp)
     assert.match(html, /<title>Wordmaster<\/title>/)
     assert.equal(/duque/i.test(html), false)
 })

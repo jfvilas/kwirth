@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { NextFunction, Request, Response, Router } from 'express'
 import SPA_JS from 'wordmaster-spa:js'
 import SPA_CSS from 'wordmaster-spa:css'
@@ -26,8 +27,18 @@ const PAGE_POLICY = [
 const escapeHtml = (text: string): string =>
     text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c))
 
+/*
+    Each asset is named by a hash of its own content, not by the package's version: a CDN in front (Cloudflare's
+    "Browser Cache TTL" turns our no-cache into max-age=14400 on .js and .css) lets the phone keep an asset for hours
+    without asking. With the hash, a new build is a new URL, and an old app.js can never meet a new API.
+*/
+const stampOf = (body: string): string => createHash('sha256').update(body).digest('hex').slice(0, 12)
+const JS_STAMP = stampOf(SPA_JS)
+const CSS_STAMP = stampOf(SPA_CSS)
+const FAVICON_STAMP = stampOf(FAVICON_SVG)
+
 // Relative URLs on purpose: the page is always reached with its trailing slash, wherever Kwirth is published.
-export const pageHtml = (title: string, version: string): string => `<!doctype html>
+export const pageHtml = (title: string): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -35,9 +46,9 @@ export const pageHtml = (title: string, version: string): string => `<!doctype h
 <meta name="theme-color" content="#121a30">
 <meta name="color-scheme" content="dark">
 <title>${escapeHtml(title)}</title>
-<link rel="icon" href="favicon.svg?v=${encodeURIComponent(version)}" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=${encodeURIComponent(version)}">
-<script src="app.js?v=${encodeURIComponent(version)}" defer></script>
+<link rel="icon" href="favicon.svg?v=${FAVICON_STAMP}" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=${CSS_STAMP}">
+<script src="app.js?v=${JS_STAMP}" defer></script>
 </head>
 <body>
 <main id="app" data-title="${escapeHtml(title)}"></main>
@@ -47,7 +58,7 @@ export const pageHtml = (title: string, version: string): string => `<!doctype h
 
 const OFF_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wordmaster</title><link rel="stylesheet" href="app.css"></head>
+<title>Wordmaster</title><link rel="stylesheet" href="app.css?v=${CSS_STAMP}"></head>
 <body><main class="off"><h1>Wordmaster</h1><p>The game is switched off. Come back later.</p></main></body></html>`
 
 const protectPage = (res: Response): void => {
@@ -55,11 +66,11 @@ const protectPage = (res: Response): void => {
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
-    // The page is tiny and names its assets by version: it is always asked again, the assets answer 304 by ETag.
+    // The page is tiny and names its assets by their content: it is always asked again, the assets answer 304 by ETag.
     res.setHeader('Cache-Control', 'no-cache')
 }
 
-export const addSpaRoutes = (router: Router, version: string, log: (text: string) => void): void => {
+export const addSpaRoutes = (router: Router, log: (text: string) => void): void => {
     router.get('/', async (req: Request, res: Response) => {
         // <root>/channel/wordmaster without its slash: relative URLs would point one level up.
         const [path, query] = req.originalUrl.split('?')
@@ -81,7 +92,7 @@ export const addSpaRoutes = (router: Router, version: string, log: (text: string
             // No database yet: the page is served anyway, and the SPA says "not ready" with the API's answer.
             log(`[wordmaster] page served without settings: ${err}`)
         }
-        res.type('html').send(pageHtml(title, version))
+        res.type('html').send(pageHtml(title))
     })
 
     const asset = (type: string, body: string) => (_req: Request, res: Response, _next: NextFunction): void => {

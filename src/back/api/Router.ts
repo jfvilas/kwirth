@@ -174,6 +174,6 @@ export const buildRouter = (log: (text: string) => void, version: string): Route
 
     router.use(API_V1, api)
     // The public mobile SPA (F3): the page, its script, its styles and the landing artwork.
-    addSpaRoutes(router, version, log)
+    addSpaRoutes(router, log)
     return router
 }
