@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-    IStoredPlay, IStoredRoom, RoomError, advance, cancelByHost, guessWord, joinRoom, newRoom, nextDeadline, openRound,
-    proposeWord, removePlayer, roundPoints, startRoom, summaryOf, viewFor
+    IDrawnWord, IStoredRoom, IStoredRound, RoomError, advance, cancelMatch, closeByHost, drawnRounds, guessWord, joinRoom,
+    launchMatch, matchConfig, newRoom, nextDeadline, proposeWord, removePlayer, roundPoints, standingsOf, summaryOf,
+    viewFor, wordsPlayed
 } from '../src/back/party/RoomEngine'
-import { EApiError, EPartyMode, EPlayState, ERoomStatus, ERoundStatus } from '../src/common/WordmasterTypes'
+import { EApiError, EMatchStatus, EPartyMode, EPlayState, ERoomStatus, ERoundStatus } from '../src/common/WordmasterTypes'
 
 /*
-    F6: the room engine, pure (PRD §11, D19–D21, D26). Players: A (host, seat 1), B (seat 2), C (seat 3); the turn
-    order is the seats' (the shuffle is the identity).
+    F6 (F6b): the room engine, pure (PRD §11, D19, D21, D26). Players: A (host, seat 1), B (seat 2), C (seat 3); the
+    order in which they propose is the seats' (the shuffle is the identity). The platform's words: W1, W2…
 */
 
 const T0 = new Date('2030-05-01T10:00:00.000Z')
@@ -17,204 +18,256 @@ const same = <T>(items: T[]): T[] => [...items]
 const A = '00000000-0000-4000-8000-00000000000a'
 const B = '00000000-0000-4000-8000-00000000000b'
 const C = '00000000-0000-4000-8000-00000000000c'
+const WORDS: IDrawnWord[] = ['DUQUE', 'GATOS', 'PERRO', 'ARBOL', 'LIMON', 'MANGO', 'NUBES'].map(w => ({ word: w, display: w.toLowerCase() }))
 
-const room3 = (mode: EPartyMode, extra: { proposeSeconds?: number, playSeconds?: number, windowMinutes?: number } = {}): IStoredRoom => {
-    const room = newRoom('11111111-1111-4111-8111-111111111111', 'ABCDEF', A, { name: 'Ana', mode, ...extra }, T0)
+const room3 = (): IStoredRoom => {
+    const room = newRoom('11111111-1111-4111-8111-111111111111', 'ABCDEF', A, { name: 'Ana' }, T0)
     joinRoom(room, B, 'Bea', 20, T0)
     joinRoom(room, C, 'Carlos', 20, T0)
     return room
+}
+
+const launch = (room: IStoredRoom, modes: EPartyMode[], rounds: number, at = T0): void => {
+    launchMatch(room, A, matchConfig({ modes, rounds }), WORDS, at, same)
 }
 
 const refusal = (run: () => unknown, error: EApiError, text: RegExp): void => {
     assert.throws(run, (err: unknown) => err instanceof RoomError && err.error === error && text.test(err.message))
 }
 
-const play = (seat: number, guesses: number, won: boolean, startSecond: number, endSecond: number): IStoredPlay => ({
-    seat, guesses: new Array(guesses).fill('XXXXX'), won, over: true,
-    startedAt: after(startSecond).toISOString(), finishedAt: after(endSecond).toISOString()
+const roundsOf = (room: IStoredRoom): IStoredRound[] => room.matches[room.matches.length - 1].rounds
+
+// A round played: who won in how many tries, at which second from its opening.
+const played = (mode: EPartyMode, plays: [number, number, boolean, number][]): IStoredRound => ({
+    number: 1, mode, maxAttempts: 6, status: ERoundStatus.CLOSED, openedAt: T0.toISOString(), sitOut: [], points: [],
+    plays: plays.map(([seat, tries, won, second]) => ({ seat, guesses: new Array(tries).fill('XXXXX'), won, over: true, finishedAt: after(second).toISOString() }))
 })
 
-test('create: defaults per mode, and what is refused', () => {
-    const live = newRoom('t', 'C', A, { name: '  Ana  ', mode: EPartyMode.TOGETHER }, T0)
-    assert.equal(live.players[0].name, 'Ana')
-    assert.equal(live.proposeSeconds, 60)
-    assert.equal(live.playSeconds, 180)
-    assert.equal(newRoom('t', 'C', A, { name: 'Ana', mode: EPartyMode.WINDOW }, T0).proposeSeconds, 900)
-    assert.equal(newRoom('t', 'C', A, { name: 'Ana', mode: EPartyMode.WINDOW }, T0).windowMinutes, 240)
-    refusal(() => newRoom('t', 'C', A, { name: 'Ana', mode: 'chess' as EPartyMode }, T0), EApiError.BAD_REQUEST, /mode/)
-    refusal(() => newRoom('t', 'C', A, { name: '   ', mode: EPartyMode.TOGETHER }, T0), EApiError.BAD_REQUEST, /name/)
-    refusal(() => newRoom('t', 'C', A, { name: 'x'.repeat(21), mode: EPartyMode.TOGETHER }, T0), EApiError.BAD_REQUEST, /name/)
-    refusal(() => newRoom('t', 'C', A, { name: 'Ana', mode: EPartyMode.TOGETHER, proposeSeconds: 5 }, T0), EApiError.BAD_REQUEST, /propose/)
-    refusal(() => newRoom('t', 'C', A, { name: 'Ana', mode: EPartyMode.WINDOW, windowMinutes: 1.5 }, T0), EApiError.BAD_REQUEST, /window/)
+test('create and join: only a name; whenever the room is open; unique names; a full room', () => {
+    const room = newRoom('t', 'C', A, { name: '  Ana  ' }, T0)
+    assert.equal(room.players[0].name, 'Ana')
+    assert.equal(room.status, ERoomStatus.OPEN)
+    refusal(() => newRoom('t', 'C', A, { name: '   ' }, T0), EApiError.BAD_REQUEST, /name/)
+    refusal(() => newRoom('t', 'C', A, { name: 'x'.repeat(21) }, T0), EApiError.BAD_REQUEST, /name/)
+    const three = room3()
+    assert.deepEqual(three.players.map(p => p.seat), [1, 2, 3])
+    refusal(() => joinRoom(three, 'x', 'bea', 20, T0), EApiError.CONFLICT, /already in the room/)
+    refusal(() => joinRoom(three, 'x', 'Dani', 3, T0), EApiError.LIMIT_REACHED, /full/)
+    // during a match too: they play from the next one
+    launch(three, [EPartyMode.BASE], 1)
+    joinRoom(three, 'd', 'Dani', 20, after(1))
+    assert.deepEqual(three.matches[0].seats, [1, 2, 3])
+    assert.equal(viewFor(three, 'd', after(1)).match?.rounds[0].results.some(r => r.seat === 4), false)
 })
 
-test('join: unique names, a full room, not once started', () => {
-    const room = room3(EPartyMode.TOGETHER)
-    assert.deepEqual(room.players.map(p => p.seat), [1, 2, 3])
-    refusal(() => joinRoom(room, 'x', 'bea', 20, T0), EApiError.CONFLICT, /already in the room/)
-    refusal(() => joinRoom(room, 'x', 'Dani', 3, T0), EApiError.LIMIT_REACHED, /full/)
-    startRoom(room, A, T0, same)
-    refusal(() => joinRoom(room, 'x', 'Dani', 20, T0), EApiError.CONFLICT, /already started/)
+test('the set-up: modes in the rotation order, defaults, and what is refused', () => {
+    assert.deepEqual(matchConfig({ modes: [EPartyMode.PROPOSED, EPartyMode.BASE], rounds: 3 }), {
+        modes: [EPartyMode.BASE, EPartyMode.PROPOSED], rounds: 3, playSeconds: 180, proposeSeconds: 60, pauseSeconds: 10
+    })
+    const bad = (raw: unknown, text: RegExp): void => refusal(() => matchConfig(raw), EApiError.BAD_REQUEST, text)
+    bad({ modes: [], rounds: 3 }, /modes/)
+    bad({ modes: ['chess'], rounds: 3 }, /modes/)
+    bad({ modes: [EPartyMode.BASE, EPartyMode.BASE], rounds: 3 }, /none twice/)
+    bad({ modes: [EPartyMode.BASE] }, /rounds/)
+    bad({ modes: [EPartyMode.BASE], rounds: 0 }, /rounds/)
+    bad({ modes: [EPartyMode.BASE], rounds: 51 }, /rounds/)
+    bad({ modes: [EPartyMode.BASE], rounds: 2.5 }, /rounds/)
+    bad({ modes: [EPartyMode.BASE], rounds: 2, playSeconds: 10 }, /time of a round/)
+    bad({ modes: [EPartyMode.BASE], rounds: 2, pauseSeconds: 500 }, /pause/)
+    bad(undefined, /modes/)
+    // the platform's words: every round but the PROPOSED ones
+    assert.equal(drawnRounds(matchConfig({ modes: [EPartyMode.BASE, EPartyMode.PROPOSED], rounds: 5 })), 3)
 })
 
-test('start: only the host, two players at least; the code goes, the first turn begins', () => {
-    const lonely = newRoom('t', 'C', A, { name: 'Ana', mode: EPartyMode.TOGETHER }, T0)
-    refusal(() => startRoom(lonely, A, T0, same), EApiError.CONFLICT, /two players/)
-    const room = room3(EPartyMode.TOGETHER)
-    refusal(() => startRoom(room, B, T0, same), EApiError.FORBIDDEN, /host/)
-    refusal(() => startRoom(room, 'nobody', T0, same), EApiError.FORBIDDEN, /not in this room/)
-    startRoom(room, A, T0, items => [...items].reverse())
-    assert.equal(room.status, ERoomStatus.PLAYING)
-    assert.equal(room.code, undefined)
-    assert.deepEqual(room.rounds.map(r => r.proposerSeat), [3, 2, 1])
-    assert.equal(room.rounds[0].status, ERoundStatus.PROPOSING)
-    assert.equal(room.rounds[0].deadline, after(60).toISOString())
-    assert.equal(nextDeadline(room), after(60).toISOString())
+test('launch: only the host, two players, enough words, one match at a time; the rounds rotate', () => {
+    const lonely = newRoom('t', 'C', A, { name: 'Ana' }, T0)
+    refusal(() => launch(lonely, [EPartyMode.BASE], 1), EApiError.CONFLICT, /two players/)
+    const room = room3()
+    refusal(() => launchMatch(room, B, matchConfig({ modes: [EPartyMode.BASE], rounds: 1 }), WORDS, T0, same), EApiError.FORBIDDEN, /host/)
+    refusal(() => launchMatch(room, A, matchConfig({ modes: [EPartyMode.BASE], rounds: 9 }), WORDS, T0, same), EApiError.CONFLICT, /enough solutions/)
+    launch(room, [EPartyMode.SHRINKING, EPartyMode.BASE, EPartyMode.PROPOSED, EPartyMode.FASTEST], 9)
+    const rounds = roundsOf(room)
+    assert.deepEqual(rounds.map(r => r.mode), [
+        EPartyMode.BASE, EPartyMode.FASTEST, EPartyMode.SHRINKING, EPartyMode.PROPOSED,
+        EPartyMode.BASE, EPartyMode.FASTEST, EPartyMode.SHRINKING, EPartyMode.PROPOSED, EPartyMode.BASE
+    ])
+    assert.deepEqual(rounds.map(r => r.maxAttempts), [6, 6, 6, 6, 6, 6, 5, 6, 6])
+    assert.deepEqual(rounds.map(r => r.proposerSeat), [undefined, undefined, undefined, 1, undefined, undefined, undefined, 2, undefined])
+    assert.deepEqual(rounds.filter(r => r.mode !== EPartyMode.PROPOSED).map(r => r.word), ['DUQUE', 'GATOS', 'PERRO', 'ARBOL', 'LIMON', 'MANGO', 'NUBES'])
+    // the first round opens at once
+    assert.equal(rounds[0].status, ERoundStatus.PLAYING)
+    assert.equal(rounds[0].deadline, after(180).toISOString())
+    assert.equal(nextDeadline(room), after(180).toISOString())
+    assert.equal(room.lastConfig?.rounds, 9)
+    refusal(() => launch(room, [EPartyMode.BASE], 1), EApiError.CONFLICT, /being played/)
+    // D26: nobody sees a word that is not theirs to see, nor any id
+    const seen = JSON.stringify(viewFor(room, B, T0))
+    for (const w of WORDS) assert.ok(!seen.includes(w.word), w.word)
+    assert.ok(!seen.includes(A) && !seen.includes(C))
 })
 
-test('together: a live round, its points, and the word kept from who has not finished (D26)', () => {
-    const room = room3(EPartyMode.TOGETHER)
-    startRoom(room, A, T0, same)
-    refusal(() => proposeWord(room, B, 'DUQUE', 'duque', after(5)), EApiError.CONFLICT, /not your turn/)
-    proposeWord(room, A, 'DUQUE', 'duque', after(5))
-    const round = room.rounds[0]
-    assert.equal(round.status, ERoundStatus.PLAYING)
-    assert.equal(round.deadline, after(185).toISOString())
-    assert.deepEqual(round.sitOut, [1])
-    refusal(() => guessWord(room, A, 1, 'DUQUE', after(6)), EApiError.CONFLICT, /sit out/)
+test('shrinking: 6, 5, 4, 3, 2 tries, then 2; a player is over at the last one', () => {
+    const room = room3()
+    launchMatch(room, A, matchConfig({ modes: [EPartyMode.SHRINKING], rounds: 7 }), WORDS, T0, same)
+    assert.deepEqual(roundsOf(room).map(r => r.maxAttempts), [6, 5, 4, 3, 2, 2, 2])
+    const short = roundsOf(room)[4]
+    // straight to round 5: rounds 1-4 closed by their deadlines and pauses
+    let t = 0
+    for (let i = 0; i < 4; i++) {
+        t += 181
+        advance(room, after(t))
+        t += 10
+        advance(room, after(t))
+    }
+    assert.equal(short.status, ERoundStatus.PLAYING)
+    guessWord(room, B, 5, 'XXXXX', after(t + 1))
+    guessWord(room, B, 5, 'XXXXX', after(t + 2))
+    assert.equal(viewFor(room, B, after(t + 2)).match?.rounds[4].mine?.over, true)
+    refusal(() => guessWord(room, B, 5, 'XXXXX', after(t + 3)), EApiError.CONFLICT, /finished/)
+})
 
+test('a round: the word only to who finished it (D26); the pause with the standings; the next opens by itself', () => {
+    const room = room3()
+    launch(room, [EPartyMode.FEWEST], 2)
     guessWord(room, B, 1, 'PERRO', after(10))
-    // B is playing: nothing of the word in what B is sent; A proposed it, A knows it
     assert.ok(!JSON.stringify(viewFor(room, B, after(10))).includes('DUQUE'))
-    assert.equal(viewFor(room, A, after(10)).rounds[0].word?.display, 'duque')
-    assert.deepEqual(viewFor(room, C, after(10)).rounds[0].results.map(r => r.state), [EPlayState.SITTING_OUT, EPlayState.PLAYING, EPlayState.NOT_STARTED])
-
-    const hints = guessWord(room, C, 1, 'DUQUE', after(20))       // 1 try, 15 s
-    assert.ok(hints.every(h => h === 'correct'))
-    assert.equal(viewFor(room, C, after(20)).rounds[0].word?.word, 'DUQUE')
+    assert.deepEqual(viewFor(room, A, after(10)).match?.rounds[0].results.map(r => r.state), [EPlayState.NOT_STARTED, EPlayState.PLAYING, EPlayState.NOT_STARTED])
+    guessWord(room, C, 1, 'DUQUE', after(20))
+    assert.equal(viewFor(room, C, after(20)).match?.rounds[0].word?.word, 'DUQUE')
     assert.ok(!JSON.stringify(viewFor(room, B, after(20))).includes('DUQUE'))
-    guessWord(room, B, 1, 'DUQUE', after(30))                    // 2 tries
-    // everybody finished: closed, points (N = 2), the next turn
-    assert.equal(round.status, ERoundStatus.CLOSED)
-    assert.deepEqual(round.points, [{ seat: 2, points: 1 }, { seat: 3, points: 2 }])
-    assert.equal(room.rounds[1].status, ERoundStatus.PROPOSING)
-    assert.equal(room.rounds[1].deadline, after(90).toISOString())
-    const view = viewFor(room, B, after(30))
-    assert.deepEqual(view.players.map(p => p.points), [0, 1, 2])
-    assert.deepEqual(view.rounds[0].results.find(r => r.seat === 3), { seat: 3, state: EPlayState.WON, attempts: 1, ms: 15000, points: 2 })
-    assert.ok(!JSON.stringify(view).includes(A) && !JSON.stringify(view).includes(C), 'no other player id in a view')
+    guessWord(room, B, 1, 'DUQUE', after(30))
+    guessWord(room, A, 1, 'DUQUE', after(40))
+    // everybody finished: closed, points by tries (N = 3; A and C tie with 1), then the pause
+    const match = room.matches[0]
+    assert.equal(match.rounds[0].status, ERoundStatus.CLOSED)
+    assert.deepEqual(match.rounds[0].points, [{ seat: 1, points: 3 }, { seat: 2, points: 1 }, { seat: 3, points: 3 }])
+    assert.equal(match.nextRoundAt, after(50).toISOString())
+    assert.equal(match.rounds[1].status, ERoundStatus.WAITING)
+    assert.equal(nextDeadline(room), after(50).toISOString())
+    const paused = viewFor(room, B, after(45)).match
+    assert.equal(paused?.nextRoundAt, after(50).toISOString())
+    assert.deepEqual(paused?.standings, [{ seat: 1, points: 3, place: 1 }, { seat: 3, points: 3, place: 1 }, { seat: 2, points: 1, place: 3 }])
+    assert.equal(paused?.rounds[0].word?.word, 'DUQUE', 'closed: everybody sees it')
+    assert.equal(advance(room, after(49)), false)
+    assert.equal(advance(room, after(50)), true)
+    assert.equal(match.rounds[1].status, ERoundStatus.PLAYING)
+    assert.equal(match.nextRoundAt, undefined)
+    // the last round closes at its deadline: no pause, the match is over and the room waits for another
+    advance(room, after(50 + 180))
+    assert.equal(match.status, EMatchStatus.FINISHED)
+    assert.deepEqual(match.rounds[1].points, [{ seat: 1, points: 0 }, { seat: 2, points: 0 }, { seat: 3, points: 0 }])
+    assert.equal(room.status, ERoomStatus.OPEN)
+    assert.equal(room.lastActivityAt, after(230).toISOString())
+    assert.deepEqual(wordsPlayed(room), ['DUQUE', 'GATOS'])
+    const view = viewFor(room, A, after(230))
+    assert.deepEqual(view.history, [{ number: 1, status: EMatchStatus.FINISHED, startedAt: T0.toISOString(), endedAt: after(230).toISOString(), winners: [1, 3] }])
+    // another match: number 2, the same set-up remembered
+    launch(room, [EPartyMode.BASE], 1, after(300))
+    assert.equal(room.matches[1].number, 2)
+    assert.equal(viewFor(room, A, after(300)).match?.number, 2)
 })
 
-test('turns: a proposer out of time loses the turn and sits out the next round played (D19)', () => {
-    const room = room3(EPartyMode.TOGETHER)
-    startRoom(room, A, T0, same)
-    proposeWord(room, A, 'DUQUE', 'duque', after(1))
-    // the round closes at its deadline: who did not finish, lost
-    guessWord(room, B, 1, 'PERRO', after(2))
-    assert.equal(advance(room, after(181)), true)
-    assert.equal(room.rounds[0].status, ERoundStatus.CLOSED)
-    assert.deepEqual(room.rounds[0].points, [{ seat: 2, points: 0 }, { seat: 3, points: 0 }])
-    assert.equal(viewFor(room, C, after(181)).rounds[0].results[2].state, EPlayState.LOST)
-    assert.equal(viewFor(room, B, after(181)).rounds[0].word?.word, 'DUQUE', 'closed: everybody sees it')
-    // B, at the turn, says nothing for 60 s
-    assert.equal(advance(room, after(181 + 60)), true)
-    assert.equal(room.rounds[1].status, ERoundStatus.SKIPPED)
-    assert.equal(room.rounds[2].status, ERoundStatus.PROPOSING)
-    proposeWord(room, C, 'GATOS', 'gatos', after(250))
-    assert.deepEqual(room.rounds[2].sitOut, [3, 2])
-    // only A plays; A fails six times: closed, and the room is over
-    for (let i = 0; i < 6; i++) guessWord(room, A, 3, 'PERRO', after(251 + i))
-    assert.equal(room.rounds[2].status, ERoundStatus.CLOSED)
-    assert.deepEqual(room.rounds[2].points, [{ seat: 1, points: 0 }])
-    assert.equal(room.status, ERoomStatus.FINISHED)
-    assert.equal(nextDeadline(room), undefined)
-    refusal(() => guessWord(room, A, 3, 'PERRO', after(300)), EApiError.CONFLICT, /over/)
-})
-
-test('fewest: by tries only, ties share the place', () => {
-    const plays = [play(2, 3, true, 0, 90), play(3, 3, true, 0, 10), play(4, 5, true, 0, 5), play(5, 6, false, 0, 50)]
-    assert.deepEqual(roundPoints(EPartyMode.FEWEST, [2, 3, 4, 5], plays), [
-        { seat: 2, points: 4 }, { seat: 3, points: 4 }, { seat: 4, points: 2 }, { seat: 5, points: 0 }
-    ])
-    // together: time breaks the tie
-    assert.deepEqual(roundPoints(EPartyMode.TOGETHER, [2, 3, 4, 5], plays), [
-        { seat: 2, points: 3 }, { seat: 3, points: 4 }, { seat: 4, points: 2 }, { seat: 5, points: 0 }
-    ])
+test('points: base fixed, fewest and shrinking by tries, fastest by time only; ties share the place', () => {
+    const seats = [1, 2, 3, 4]
+    const plays: [number, number, boolean, number][] = [[1, 3, true, 90], [2, 3, true, 10], [3, 5, true, 5], [4, 6, false, 50]]
+    assert.deepEqual(roundPoints(played(EPartyMode.BASE, plays), seats).map(p => p.points), [4, 4, 4, 0])
+    assert.deepEqual(roundPoints(played(EPartyMode.FEWEST, plays), seats).map(p => p.points), [4, 4, 2, 0])
+    assert.deepEqual(roundPoints(played(EPartyMode.SHRINKING, plays), seats).map(p => p.points), [4, 4, 2, 0])
+    assert.deepEqual(roundPoints(played(EPartyMode.PROPOSED, plays), seats).map(p => p.points), [4, 4, 2, 0])
+    assert.deepEqual(roundPoints(played(EPartyMode.FASTEST, plays), seats).map(p => p.points), [2, 3, 4, 0])
+    assert.deepEqual(roundPoints(played(EPartyMode.FASTEST, [[1, 2, true, 7], [2, 4, true, 7]]), [1, 2]).map(p => p.points), [2, 2])
     // a seat that sits out is not counted, even if it played
-    assert.deepEqual(roundPoints(EPartyMode.TOGETHER, [3, 4], plays), [{ seat: 3, points: 2 }, { seat: 4, points: 1 }])
+    assert.deepEqual(roundPoints(played(EPartyMode.FEWEST, plays), [2, 3]), [{ seat: 2, points: 2 }, { seat: 3, points: 1 }])
 })
 
-test('fastest: the first win closes the round and takes the only point', () => {
-    const room = room3(EPartyMode.FASTEST)
-    startRoom(room, A, T0, same)
-    proposeWord(room, A, 'DUQUE', 'duque', after(1))
-    guessWord(room, B, 1, 'PERRO', after(2))
+test('fastest: the round waits for everybody; the time goes in the results', () => {
+    const room = room3()
+    launch(room, [EPartyMode.FASTEST], 1)
     guessWord(room, C, 1, 'DUQUE', after(3))
-    assert.equal(room.rounds[0].status, ERoundStatus.CLOSED)
-    assert.deepEqual(room.rounds[0].points, [{ seat: 2, points: 0 }, { seat: 3, points: 1 }])
-    refusal(() => guessWord(room, B, 1, 'DUQUE', after(4)), EApiError.CONFLICT, /not open/)
-    assert.deepEqual(roundPoints(EPartyMode.FASTEST, [2, 3], []), [{ seat: 2, points: 0 }, { seat: 3, points: 0 }])
+    assert.equal(roundsOf(room)[0].status, ERoundStatus.PLAYING, 'not at the first win')
+    guessWord(room, A, 1, 'DUQUE', after(8))
+    guessWord(room, B, 1, 'PERRO', after(9))
+    advance(room, after(180))
+    assert.deepEqual(roundsOf(room)[0].points.map(p => p.points), [2, 0, 3])
+    assert.deepEqual(viewFor(room, B, after(180)).match?.rounds[0].results.find(r => r.seat === 3), { seat: 3, state: EPlayState.WON, attempts: 1, ms: 3000, points: 3 })
 })
 
-test('window: rounds open as they are proposed, each player\'s clock is their own, the window closes it all', () => {
-    const room = room3(EPartyMode.WINDOW)
-    startRoom(room, A, T0, same)
-    assert.equal(room.windowEndsAt, after(240 * 60).toISOString())
-    proposeWord(room, A, 'DUQUE', 'duque', after(60))
-    // the next proposes at once, round 1 stays open until the window closes
-    assert.equal(room.rounds[0].status, ERoundStatus.PLAYING)
-    assert.equal(room.rounds[0].deadline, room.windowEndsAt)
-    assert.equal(room.rounds[1].status, ERoundStatus.PROPOSING)
-    assert.equal(room.rounds[1].deadline, after(60 + 900).toISOString())
-    // B opens it an hour later: B's clock starts then
-    openRound(room, B, 1, after(3600))
-    assert.equal(viewFor(room, B, after(3600)).rounds[0].mine?.startedAt, after(3600).toISOString())
-    guessWord(room, B, 1, 'DUQUE', after(3630))
-    assert.equal(viewFor(room, B, after(3630)).rounds[0].results[1].ms, 30_000)
-    // B does not propose in time: skipped; C proposes; then the window closes
-    advance(room, after(60 + 900))
-    assert.equal(room.rounds[1].status, ERoundStatus.SKIPPED)
-    proposeWord(room, C, 'GATOS', 'gatos', after(2000))
-    assert.equal(advance(room, after(240 * 60)), true)
-    assert.equal(room.status, ERoomStatus.FINISHED)
-    assert.deepEqual(room.rounds[0].points, [{ seat: 2, points: 2 }, { seat: 3, points: 0 }])
-    // round 3: C proposed, B missed the turn before: only A, who never played it
-    assert.deepEqual(room.rounds[2].points, [{ seat: 1, points: 0 }])
+test('proposed: the proposer writes it and sits it out; out of time, the turn is lost and the next round is sat out', () => {
+    const room = room3()
+    launch(room, [EPartyMode.PROPOSED], 3)
+    const rounds = roundsOf(room)
+    assert.equal(rounds[0].status, ERoundStatus.PROPOSING)
+    assert.equal(rounds[0].deadline, after(60).toISOString())
+    refusal(() => proposeWord(room, B, { word: 'DUQUE', display: 'duque' }, after(5)), EApiError.CONFLICT, /not your turn/)
+    proposeWord(room, A, { word: 'DUQUE', display: 'duque' }, after(5))
+    assert.equal(rounds[0].status, ERoundStatus.PLAYING)
+    assert.deepEqual(rounds[0].sitOut, [1])
+    assert.equal(viewFor(room, A, after(5)).match?.rounds[0].word?.display, 'duque', 'its proposer knows it')
+    refusal(() => guessWord(room, A, 1, 'DUQUE', after(6)), EApiError.CONFLICT, /do not play/)
+    guessWord(room, B, 1, 'DUQUE', after(10))
+    guessWord(room, C, 1, 'PERRO', after(11))
+    guessWord(room, C, 1, 'DUQUE', after(12))
+    assert.deepEqual(rounds[0].points, [{ seat: 2, points: 2 }, { seat: 3, points: 1 }])
+    // the pause, then B's turn; B says nothing for 60 s: skipped at once, C's turn, B sits it out
+    advance(room, after(22))
+    assert.equal(rounds[1].status, ERoundStatus.PROPOSING)
+    advance(room, after(82))
+    assert.equal(rounds[1].status, ERoundStatus.SKIPPED)
+    assert.equal(rounds[2].status, ERoundStatus.PROPOSING)
+    proposeWord(room, C, { word: 'GATOS', display: 'gatos' }, after(90))
+    assert.deepEqual(rounds[2].sitOut, [3, 2])
+    for (let i = 0; i < 6; i++) guessWord(room, A, 3, 'PERRO', after(91 + i))
+    assert.equal(room.matches[0].status, EMatchStatus.FINISHED)
+    assert.deepEqual(standingsOf(room.matches[0]), [{ seat: 2, points: 2, place: 1 }, { seat: 3, points: 1, place: 2 }, { seat: 1, points: 0, place: 3 }])
+    assert.equal(viewFor(room, A, after(100)).match?.rounds[1].proposerSeat, 2)
 })
 
-test('remove: out of the lobby altogether; out of the table once playing; a removed proposer loses the turn', () => {
-    const lobby = room3(EPartyMode.TOGETHER)
-    removePlayer(lobby, A, 2, T0)
-    assert.deepEqual(lobby.players.map(p => p.name), ['Ana', 'Carlos'])
-    refusal(() => removePlayer(lobby, C, 1, T0), EApiError.FORBIDDEN, /host/)
-    refusal(() => removePlayer(lobby, A, 1, T0), EApiError.CONFLICT, /cannot be removed/)
-    refusal(() => removePlayer(lobby, A, 9, T0), EApiError.NOT_FOUND, /seat 9/)
-
-    const room = room3(EPartyMode.TOGETHER)
-    startRoom(room, A, T0, same)
-    proposeWord(room, A, 'DUQUE', 'duque', after(1))
+test('remove: out of the match playing (the round no longer waits for them), and of the standings', () => {
+    const room = room3()
+    launch(room, [EPartyMode.BASE], 2)
+    refusal(() => removePlayer(room, C, 1, T0), EApiError.FORBIDDEN, /host/)
+    refusal(() => removePlayer(room, A, 1, T0), EApiError.CONFLICT, /cannot be removed/)
+    refusal(() => removePlayer(room, A, 9, T0), EApiError.NOT_FOUND, /seat 9/)
+    guessWord(room, A, 1, 'DUQUE', after(1))
     guessWord(room, C, 1, 'DUQUE', after(2))
-    // B was the last one playing: removed, the round closes; B's turn is next, so it is lost too
     removePlayer(room, A, 2, after(3))
-    assert.equal(room.rounds[0].status, ERoundStatus.CLOSED)
-    assert.deepEqual(room.rounds[0].points, [{ seat: 3, points: 1 }])
-    assert.equal(room.rounds[1].status, ERoundStatus.SKIPPED)
-    assert.equal(room.rounds[2].status, ERoundStatus.PROPOSING)
+    assert.equal(roundsOf(room)[0].status, ERoundStatus.CLOSED)
+    assert.deepEqual(roundsOf(room)[0].points, [{ seat: 1, points: 2 }, { seat: 3, points: 2 }])
     assert.equal(viewFor(room, B, after(3)).me.removed, true)
+    assert.deepEqual(viewFor(room, A, after(3)).match?.standings.map(s => s.seat), [1, 3])
     assert.equal(summaryOf(room).players, 2)
 })
 
-test('cancel and the lobby that nobody starts', () => {
-    const room = room3(EPartyMode.TOGETHER)
-    refusal(() => cancelByHost(room, B, T0), EApiError.FORBIDDEN, /host/)
-    cancelByHost(room, A, after(1))
-    assert.equal(room.status, ERoomStatus.CANCELLED)
-    assert.equal(room.endedAt, after(1).toISOString())
-    refusal(() => cancelByHost(room, A, after(2)), EApiError.CONFLICT, /over/)
+test('stop a match, close a room, and the room nobody plays in for a day', () => {
+    const room = room3()
+    launch(room, [EPartyMode.BASE], 3)
+    refusal(() => cancelMatch(room, B, T0), EApiError.FORBIDDEN, /host/)
+    guessWord(room, B, 1, 'DUQUE', after(1))
+    cancelMatch(room, A, after(2))
+    const match = room.matches[0]
+    assert.equal(match.status, EMatchStatus.CANCELLED)
+    assert.deepEqual(match.rounds.map(r => r.status), [ERoundStatus.SKIPPED, ERoundStatus.SKIPPED, ERoundStatus.SKIPPED])
+    refusal(() => cancelMatch(room, A, after(3)), EApiError.CONFLICT, /No match/)
+    assert.equal(summaryOf(room).playing, false)
+    assert.equal(viewFor(room, A, after(3)).history[0].status, EMatchStatus.CANCELLED)
 
-    const idle = room3(EPartyMode.TOGETHER)
-    assert.equal(advance(idle, after(3600)), false)
-    assert.equal(advance(idle, after(24 * 3600)), true)
-    assert.equal(idle.status, ERoomStatus.CANCELLED)
-    assert.equal(idle.code, undefined)
+    // a day without a match: closed
+    assert.equal(advance(room, after(3600)), false)
+    assert.equal(nextDeadline(room), new Date(after(2).getTime() + 24 * 3600_000).toISOString())
+    assert.equal(advance(room, new Date(after(2).getTime() + 24 * 3600_000)), true)
+    assert.equal(room.status, ERoomStatus.CLOSED)
+    assert.equal(room.code, undefined)
+    assert.equal(nextDeadline(room), undefined)
+    refusal(() => joinRoom(room, 'x', 'Dani', 20, after(1)), EApiError.CONFLICT, /closed/)
+
+    // closing stops the match being played
+    const other = room3()
+    launch(other, [EPartyMode.BASE], 2)
+    refusal(() => closeByHost(other, B, T0), EApiError.FORBIDDEN, /host/)
+    closeByHost(other, A, after(5))
+    assert.equal(other.status, ERoomStatus.CLOSED)
+    assert.equal(other.closedAt, after(5).toISOString())
+    assert.equal(other.matches[0].status, EMatchStatus.CANCELLED)
+    refusal(() => closeByHost(other, A, after(6)), EApiError.CONFLICT, /closed/)
+    refusal(() => launch(other, [EPartyMode.BASE], 1), EApiError.CONFLICT, /closed/)
 })

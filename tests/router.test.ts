@@ -76,13 +76,14 @@ test('openapi: the contract, with this server', async () => {
     assert.equal(doc.servers[0].url, `/channel/${WORDMASTER_ROUTER_ALIAS}${API_V1}`)
     assert.deepEqual(Object.keys(doc.paths), [
         '/today', '/guess', '/solution/{date}',
-        '/rooms', '/rooms/join', '/rooms/{token}', '/rooms/{token}/events', '/rooms/{token}/start', '/rooms/{token}/propose',
-        '/rooms/{token}/rounds/{round}/open', '/rooms/{token}/rounds/{round}/guess', '/rooms/{token}/remove', '/rooms/{token}/cancel'
+        '/rooms', '/rooms/join', '/rooms/{token}', '/rooms/{token}/events', '/rooms/{token}/matches',
+        '/rooms/{token}/matches/current/cancel', '/rooms/{token}/propose', '/rooms/{token}/rounds/{round}/guess',
+        '/rooms/{token}/remove', '/rooms/{token}/close'
     ])
 })
 
 test('rooms over HTTP: create, the player header, the live stream', async () => {
-    const created = await fetch(`${base}${API_V1}/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana', mode: 'together' }) })
+    const created = await fetch(`${base}${API_V1}/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana' }) })
     assert.equal(created.status, 201)
     const entry = await created.json() as { playerId: string, room: { token: string } }
     const token = entry.room.token
