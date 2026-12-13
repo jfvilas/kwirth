@@ -33,7 +33,17 @@ const textOf = (value: unknown, key: string): string | undefined => {
     return typeof field === 'string' ? field : undefined
 }
 
-const hasFormOfTag = (value: unknown): boolean => {
+// One line of the extraction, parsed; a line that is no JSON is nothing.
+const entryOf = (line: string): unknown => {
+    try {
+        return JSON.parse(line)
+    }
+    catch {
+        return undefined
+    }
+}
+
+const hasFormOfTag =(value: unknown): boolean => {
     const tags = fieldOf(value, 'tags')
     return Array.isArray(tags) && tags.includes(FORM_OF_TAG)
 }
@@ -64,24 +74,20 @@ export const wordsOfEntry = (line: string): string[] => {
     return [word, ...formWords]
 }
 
-// A Spanish page that is a conjugated form of a verb, or a participle: its word, normalized.
+// A Spanish page that is a conjugated form of a verb, or a participle: its word as written (lowercase, NFC).
 const verbFormOfEntry = (line: string): string | undefined => {
-    let entry: unknown
-    try {
-        entry = JSON.parse(line)
-    }
-    catch {
-        return undefined
-    }
+    const entry = entryOf(line)
     if (textOf(entry, 'lang_code') !== 'es') return undefined
     const pos = textOf(entry, 'pos')
     if (!(pos === 'participle' || (pos === VERB_POS && isFormOf(entry)))) return undefined
-    return normalizeWord(textOf(entry, 'word') ?? '') ?? undefined
+    const word = (textOf(entry, 'word') ?? '').toLowerCase().normalize('NFC')
+    return word || undefined
 }
 
 /*
     The words that are only ever a verb form: a page of a conjugated form or a participle, and no other page of a
     kept word (a noun, an adjective, an infinitive…) nor a form one lists. For RLA-ES's loose entries (WordList.ts).
+    Words as written, accents included: the form desdé does not take desde away.
 */
 export const verbFormsOnly = (lines: Iterable<string>): Set<string> => {
     const verbForms = new Set<string>()
@@ -89,15 +95,49 @@ export const verbFormsOnly = (lines: Iterable<string>): Set<string> => {
     for (const line of lines) {
         const verbForm = verbFormOfEntry(line)
         if (verbForm) verbForms.add(verbForm)
-        for (const form of wordsOfEntry(line)) {
-            const word = normalizeWord(form)
-            if (word) others.add(word)
-        }
+        for (const form of wordsOfEntry(line)) others.add(form.toLowerCase().normalize('NFC'))
     }
     return new Set([...verbForms].filter(word => !others.has(word)))
 }
 
-export const buildWiktionaryGuesses =(lines: Iterable<string>, known: Set<string>): string[] => {
+// A Spanish page that is a lemma (no form of another word) of a common part of speech, or an infinitive.
+const LEMMA_POS = new Set(['noun', 'adj', 'adv', 'prep', 'conj', 'pron', 'intj', 'num', 'det', 'article'])
+const INFINITIVE = /(ar|er|ir|ír)$/
+
+// The tags of a sense that is not standard Spanish: a register, or a region (Wiktionary writes them capitalized).
+const MARKED_TAGS = new Set(['colloquial', 'outdated', 'obsolete', 'archaic', 'dated', 'rare', 'slang', 'vulgar', 'derogatory', 'Lunfardo', 'no-gloss'])
+const STANDARD_REGIONS = new Set(['Spain'])
+const isStandardSense = (sense: unknown): boolean => {
+    const tags = fieldOf(sense, 'tags')
+    if (!Array.isArray(tags)) return true
+    return !tags.some(tag => typeof tag === 'string' && (MARKED_TAGS.has(tag) || (/^[A-Z]/.test(tag) && !STANDARD_REGIONS.has(tag))))
+}
+
+/*
+    The words that are a lemma and never a form of another word: a page of a lemma (a noun, an adverb, a
+    preposition…, or an infinitive) with at least one sense of standard Spanish, and no page of a form (a plural, a
+    conjugation, a participle). RLA-ES's loose entries (ahora, desde, enero) may be a solution only when they are one
+    of these (tools/rla-es.mjs): vamos, genes and darse (forms), depto and aprox (colloquial only) are not.
+    Words as written, lowercase, accents included: desdé (a form) is not desde.
+*/
+export const lemmasOnly = (lines: Iterable<string>): Set<string> => {
+    const lemmas = new Set<string>()
+    const forms = new Set<string>()
+    for (const line of lines) {
+        const entry = entryOf(line)
+        if (textOf(entry, 'lang_code') !== 'es') continue
+        const word = (textOf(entry, 'word') ?? '').normalize('NFC')
+        if (!word || word !== word.toLowerCase()) continue
+        const pos = textOf(entry, 'pos') ?? 'unknown'
+        const senses = fieldOf(entry, 'senses')
+        const standard = !Array.isArray(senses) || senses.length === 0 || senses.some(isStandardSense)
+        if (isFormOf(entry) || pos === 'participle') forms.add(word)
+        else if (standard && (LEMMA_POS.has(pos) || (pos === VERB_POS && INFINITIVE.test(word)))) lemmas.add(word)
+    }
+    return new Set([...lemmas].filter(word => !forms.has(word)))
+}
+
+export const buildWiktionaryGuesses = (lines: Iterable<string>, known: Set<string>): string[] => {
     const guesses = new Map<string, string>()
     for (const line of lines) {
         for (const form of wordsOfEntry(line)) {

@@ -32,7 +32,13 @@ const isConjugation = (affix: IAffix): boolean =>
     Wiktionary: tools/rla-es.mjs). The .dic lists many such forms as loose entries without flags (darán, diera,
     estoy, andan), among good invariable words without flags (ahora, desde, atlas): only that source tells them apart.
 */
-export const buildWordList = (dicText: string, affText: string, verbFormsOnly: Set<string> = new Set()): [string[], string[]] => {
+// The .dic's loose entries: a stem with no flags at all, in lowercase (ahora, desde, atlas, darán, aprox).
+export const looseEntries = (dicText: string): Set<string> => {
+    const flagged = new Set(parseDic(dicText).filter(e => e.flags).map(e => e.stem))
+    return new Set(parseDic(dicText).filter(e => !e.flags && e.stem === e.stem.toLowerCase() && !flagged.has(e.stem)).map(e => e.stem))
+}
+
+export const buildWordList =(dicText: string, affText: string, verbFormsOnly: Set<string> = new Set()): [string[], string[]] => {
     const affixes = parseAff(affText)
     const conjugations = new Set([...affixes.entries()].filter(([, affix]) => isConjugation(affix)).map(([flag]) => flag))
     const all = parseDic(dicText).filter(e => e.stem === e.stem.toLowerCase())
@@ -40,7 +46,7 @@ export const buildWordList = (dicText: string, affText: string, verbFormsOnly: S
     const flagsOf = new Map<string, string>()
     for (const entry of all) flagsOf.set(entry.stem, (flagsOf.get(entry.stem) ?? '') + entry.flags)
     const entries = all
-        .filter(e => e.flags || !verbFormsOnly.has(normalizeWord(e.stem) ?? ''))
+        .filter(e => e.flags || !verbFormsOnly.has(e.stem.normalize('NFC')))
         .map(e => ({ stem: e.stem, flags: Array.from(e.flags).filter(flag => !conjugations.has(flag)).join('') }))
     const solutions = new Map<string, string>()
     const guesses = new Map<string, string>()

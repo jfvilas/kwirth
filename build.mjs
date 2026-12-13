@@ -146,7 +146,8 @@ console.log('Wrote dist/package.json')
 fs.copyFileSync('README.md', path.join('dist', 'README.md'))
 fs.cpSync(path.join('assets', 'rla-es'), path.join('dist', 'rla-es'), { recursive: true })
 fs.cpSync(path.join('assets', 'wiktionary'), path.join('dist', 'wiktionary'), { recursive: true })
-console.log('Copied README.md, rla-es/ and wiktionary/ (the licences of the bundled dictionaries)')
+fs.cpSync(path.join('assets', 'wordfreq'), path.join('dist', 'wordfreq'), { recursive: true })
+console.log('Copied README.md, rla-es/, wiktionary/ and wordfreq/ (the licences of the bundled word lists)')
 
 const npmName = `${meta.publisher}/kwirth-plugin-${meta.id}`
 console.log("Done. Run 'npm publish --access=public' on your 'dist' folder in order to publish your package to npmjs.")
