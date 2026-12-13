@@ -237,90 +237,101 @@ Convive con la palabra del día, que no cambia.
 > el anfitrión lo comparte y los invitados lo introducen en la página, o lo reciben ya puesto en una URL con un
 > query parameter. Cambian RF20–RF22, RF26, RF27, D18, D19, D22, D24 y desaparece D23 (sender de email).
 
+> **Rediseñado el 2026-12-13 (usuario): sala y partidas.** La sala es el sitio donde está la gente; dentro se
+> juegan **partidas**, una detrás de otra. Cinco modos (D20), rondas que elige el anfitrión, puntos por partida.
+> Cambian el flujo, RF20, RF21, RF23–RF27, D19–D21 y D24; desaparecen *A la vez* y *Tiempo limitado* (ventana).
+
 ### Flujo
 
-1. El anfitrión crea la sala en la página pública (su nombre visible, modo de juego, tiempo para proponer).
-   Wordmaster le devuelve el **token** de la sala.
-2. El anfitrión lo comparte como quiera (chat, en voz alta…): el **token** a secas o la **URL** que lo lleva,
-   `<página pública>?room=<token>`.
-3. Cada invitado introduce el token en la página, o abre la URL y ya lo tiene puesto. Elige su nombre visible y
-   entra en la sala de espera.
-4. El anfitrión empieza la sala: se sortea el orden de turnos y desde ese momento ya no entra nadie más.
-5. Por cada turno: al que le toca, «te toca» y tiempo limitado para proponer. Con palabra válida, ronda para los
-   demás; sin ella a tiempo, no juega esa ronda y propone el siguiente.
-6. Clasificación por ronda y total.
+1. El anfitrión crea la sala en la página pública con su nombre visible. Wordmaster le devuelve el **token** y un
+   **código corto**.
+2. El anfitrión lo comparte como quiera: el código, el token o la **URL** `<página pública>?room=<token>`.
+3. Cada invitado entra con el código o la URL y elige su nombre visible. **Se puede entrar siempre**: quien entra
+   con una partida en marcha juega desde la siguiente.
+4. Cuando lo ve oportuno, el anfitrión **configura una partida** (modos que entran, número de rondas, tiempos) y
+   la **lanza**. Juegan los que están en la sala en ese momento.
+5. Se juega todo lo configurado: las rondas rotan por los modos marcados. Al acabar cada ronda se ve la
+   **clasificación** durante una pausa fija y la siguiente ronda empieza sola.
+6. Al acabar la última ronda, la **clasificación final**. La sala sigue abierta: el anfitrión puede lanzar otra
+   partida (con la configuración anterior ya puesta). La sala guarda el **historial** de partidas.
 
 ### Requisitos
 
-- **RF20** Crear sala desde la página pública: nombre visible del anfitrión, modo de juego (D20) y tiempo para
-  proponer (D19). Al crearla se genera su **token**, que la página muestra con dos acciones: copiar el token y
-  compartir la URL (`?room=<token>`; en el móvil, la hoja de compartir del sistema).
-- **RF21** Entrar en una sala: introduciendo el token en la página, o abriendo la URL con `?room=<token>`, que
-  lo deja puesto. El jugador elige su nombre visible (único dentro de la sala). Se puede entrar hasta que el
-  anfitrión empieza la sala.
+- **RF20** Crear sala desde la página pública con el nombre visible del anfitrión. Al crearla se genera su
+  **token** y su código corto, que la página muestra con dos acciones: copiar y compartir la URL
+  (`?room=<token>`; en el móvil, la hoja de compartir del sistema).
+- **RF20b** Configurar y lanzar una partida (solo el anfitrión): modos (D20, al menos uno), rondas (1–50),
+  tiempo de juego por ronda (30 s–1 h, por defecto 3 min), tiempo para proponer (15 s–1 h, por defecto 60 s) y
+  pausa entre rondas (3–120 s, por defecto 10 s). El anfitrión puede **parar** la partida en curso.
+- **RF21** Entrar en una sala: con el código, el token o la URL con `?room=<token>`, que lo deja puesto. El
+  jugador elige su nombre visible (único dentro de la sala). Se puede entrar mientras la sala esté abierta; con
+  una partida en marcha, se juega desde la siguiente.
 - **RF22** Al entrar, el back le da al jugador un **identificador propio** que la página guarda en el navegador
   (localStorage): es su identidad en la sala, la que le deja volver si recarga o se le cierra la pestaña. No hay
   cuentas ni contraseñas. El anfitrión es el jugador que creó la sala.
-- **RF23** Las palabras se proponen **por turnos** (D19): en cada ronda, un participante, y solo él, propone la
-  palabra, con tiempo limitado. Tiene que ser un *intento válido* de 5 letras. Nadie más la ve.
-- **RF24** La ronda la juegan todos menos quien la propuso (D21). Cada participante tiene **un turno** de
-  proponer, así que hay tantos turnos como participantes.
-- **RF25** Clasificación por ronda y total, visible para todos los de la sala. Al terminar se ven todas las
-  palabras, con quién propuso cada una y el enlace a la RAE.
-- **RF26** El anfitrión puede quitar a un participante (antes y durante la sala) y cancelar la sala.
-- **RF27** Admin: lista de salas (activas y terminadas), cancelar una sala y límites (D22).
+- **RF23** En los modos 1–4 la palabra la **sortea la plataforma** al lanzar la partida (soluciones que no sean
+  `missing`, que no estén en el calendario ni se hayan jugado ya en la sala; primero las verificadas). En el modo
+  *Tu palabra* la propone un participante por turno (D19). Nadie más la ve antes de tiempo (D26).
+- **RF24** La ronda la juegan todos los de la partida menos quien propone (D21) y quien perdió su turno.
+- **RF25** Clasificación de la partida al final de cada ronda y al final, visible para todos los de la sala. Cada
+  ronda muestra su palabra en cuanto se puede (D26), con quién la propuso y el enlace a la RAE.
+- **RF26** El anfitrión puede quitar a un participante, parar la partida en curso y cerrar la sala.
+- **RF27** Admin: lista de salas (abiertas y cerradas, con partida en juego o no), cerrar una sala y límites
+  (D22).
 
 ### Decisiones
 
 - **D18 — Cualquiera puede crear sala, sin registrarse ni dar un email** (revisado por el usuario el
   2026-12-12; antes pedía verificar el email). El abuso lo frenan los límites de D22.
-- **D19 — Propuestas por turnos, con tiempo limitado** (respuesta del usuario a P1). Al empezar la sala se sortea
-  el orden. En cada turno, a quien le toca se le avisa en pantalla y tiene un tiempo para proponer: por defecto **60 s** en los modos en directo y **15 min** en *Tiempo
-  limitado*. El anfitrión puede cambiarlos. Si no propone una palabra válida a tiempo, **pierde su turno, no
-  juega esa ronda, sigue en la sala** y propone el siguiente del orden.
-- **D20 — Modos de juego**, que elige el anfitrión al crear la sala (respuesta del usuario a P2: son modos de
-  juego, no de puntuación, y de momento estos cuatro). Definición de cada uno confirmada (P3).
+- **D19 — En *Tu palabra*, propuestas por turnos con tiempo limitado.** Al lanzar la partida se sortea el orden,
+  que da la vuelta por todos los jugadores de la partida. A quien le toca se le avisa en pantalla y tiene el
+  tiempo para proponer (por defecto **60 s**). Escribe la palabra **sin sugerencias del diccionario**; la
+  plataforma la valida (intento válido de 5 letras). Si no propone a tiempo, **pierde su turno, no juega la
+  siguiente ronda que se juegue** y propone el siguiente del orden.
+- **D20 — Cinco modos de juego** (usuario, 2026-12-13). El anfitrión marca los que entran en la partida y el
+  número de rondas; las rondas rotan por los marcados en el orden de la tabla. Todas las rondas son en directo y
+  acaban cuando todos han terminado o se agota el tiempo de juego.
 
-  | Modo | Cuándo se juega | Quién gana la ronda |
-  |---|---|---|
-  | **A la vez** | En directo: todos la misma ronda al mismo tiempo, máximo 3 min | Puesto por: acierto → menos intentos → menos tiempo |
-  | **Tiempo limitado** | Ventana de **4 h** (el anfitrión puede cambiarla): las rondas se van abriendo y cada uno las juega cuando quiere. Su reloj empieza al abrir la ronda | Igual que *A la vez*. Lo no jugado al cerrar cuenta como fallo |
-  | **Al más rápido** | En directo, carrera: la ronda **se cierra en cuanto alguien acierta** | Solo el primero en acertar puntúa |
-  | **Al menor número de intentos** | En directo, máximo 3 min | Puesto por intentos; los empates **comparten puesto** (el tiempo no cuenta) |
+  | # | Modo | Palabra | Intentos | Puntos |
+  |---|------|---------|----------|--------|
+  | 1 | **Base** | la sortea la plataforma | 6 | fijos: N a cada acertante |
+  | 2 | **Menos intentos** | la sortea la plataforma | 6 | por puestos, según intentos |
+  | 3 | **Más rápido** | la sortea la plataforma | 6 | por puestos, solo por tiempo (la ronda espera a todos) |
+  | 4 | **Reducción progresiva** | la sortea la plataforma | 6, 5, 4, 3, 2 cada vez que sale el modo en la partida; luego 2 | por puestos, según intentos |
+  | 5 | **Tu palabra** | la propone un participante por turno (D19) | 6 | por puestos, según intentos |
 
-  Puntos por ronda: 1.º = N, 2.º = N−1… (N = jugadores de la ronda); quien falla, 0. En *Al más rápido*, 1 punto
-  al ganador. El total de la sala es la suma.
+  Puntos por puestos: 1.º = N, 2.º = N−1… (N = jugadores de la ronda); quien falla, 0; los empates **comparten
+  puesto**. Los puntos son **por partida**; la sala guarda el historial de partidas con sus ganadores.
 - **D21 — Quien propone no juega su ronda** y no suma ni resta en ella (respuesta del usuario).
+- **D27 — Una sala abierta sin partida durante 24 h se cierra sola.** Cerrada, ya no se puede entrar ni jugar.
 - **D22 — Límites contra el abuso**, configurables por el admin: jugadores por sala (por defecto 20), salas
   creadas por cliente y día (por defecto 3; el cliente es el mismo que el del límite de peticiones, la IP real
-  tras el proxy), salas activas a la vez (por defecto 50).
+  tras el proxy), salas abiertas a la vez (por defecto 50).
 - ~~**D23 — El email lo envía un sender de Kwirth**~~ — **retirada** el 2026-12-12: sin invitaciones por email,
   el modo party no envía correo y no depende de ningún sender.
 - **D24 — D6 cambia para el modo party**: la sala guarda el nombre visible de cada participante (no su email: no
-  se pide), su palabra y sus resultados. **Se borra todo a los 30 días** de terminar o cancelar la sala
-  (configurable). La palabra del día sigue sin guardar nada personal.
+  se pide), sus palabras y sus resultados. **Se borra todo a los 30 días** de cerrar la sala (configurable). La palabra del día sigue sin guardar nada personal.
 - **D25 — Marcador en vivo** por eventos del servidor (SSE) en el router público. No hace falta websocket
   público.
-- **D26 — La solución de cada ronda tampoco llega al navegador** hasta que el jugador termina esa ronda (como
-  D4).
+- **D26 — La solución de cada ronda tampoco llega al navegador** hasta que el jugador termina esa ronda o la
+  ronda se cierra (como D4). Quien la propuso la ve siempre.
 
 ### En voz alta
 
 - **El token es la única llave de la sala**: quien lo tenga entra, como el código de una reunión. Por eso no se
-  puede adivinar (un UUID v4: 122 bits al azar), se deja de poder entrar al empezar la sala y el anfitrión puede
-  quitar a quien no reconozca (RF26).
+  puede adivinar (un UUID v4: 122 bits al azar) y el anfitrión puede quitar a quien no reconozca (RF26). Como
+  ahora se puede entrar siempre, el código corto vale mientras la sala esté abierta.
 - **La identidad del jugador vive en su navegador** (RF22): si cambia de dispositivo o borra los datos del
-  navegador a mitad de sala, entra como otro jugador (y solo antes de que empiece). Para un juego entre conocidos
-  es aceptable.
-- **En la ventana se puede hacer trampa** (buscar ayuda, dos pestañas). El reloj por jugador lo limita, pero no
-  lo impide.
+  navegador, entra como otro jugador (con otro nombre). Para un juego entre conocidos es aceptable.
+- **En directo también se puede hacer trampa** (buscar ayuda en otra pestaña). El tiempo de juego lo limita,
+  pero no lo impide.
 - **Ya no guardamos datos de terceros**: sin emails, la sala solo tiene los nombres visibles que cada uno eligió.
 
 ### Abierto (party)
 
 - ~~P1~~ — cerrado en D19 (turnos con tiempo limitado).
-- ~~P2~~ — cerrado en D20 (son modos de juego; de momento, cuatro).
-- ~~P3~~ — confirmada la tabla de D20 tal cual (2026-12-12).
+- ~~P2~~ — cerrado en D20 (son modos de juego; cinco desde el 2026-12-13).
+- ~~P3~~ — confirmada la tabla de D20 (rediseñada por el usuario el 2026-12-13).
 - **P4** — **Teclear el token en el móvil**. Un UUID tiene 36 caracteres: compartido por URL no importa, pero
   dictado o tecleado es incómodo. Opciones: (a) solo el UUID, y la URL como camino normal; (b) además del UUID,
   un **código corto** de la sala (p. ej. 6 letras, válido solo mientras se puede entrar), que es lo que se

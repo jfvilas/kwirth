@@ -362,24 +362,22 @@ Consola: `EWordmasterTab.ROOMS = 'rooms'`.
 - **Hecho cuando**: tests del motor de sala (modos, desempates, ventana que cierra) y e2e de una sala de 3
   jugadores en directo (uno entra por URL, otro tecleando el token) y otra en ventana.
 
-### F6b — Modos de party (rediseño del usuario, 2026-12-12) — ⏳ tipos pendientes de validar, sin programar
-Sustituye a los cuatro modos de F6 (TOGETHER, WINDOW, FASTEST, FEWEST): desaparecen TOGETHER y **WINDOW** (todas
-las rondas son en directo, una detrás de otra).
-- El creador **marca qué modos entran** y **elige cuántas rondas** hay. Las rondas rotan por los modos marcados, en el
-  orden de la tabla.
-- Puntos **por puestos** (1º = N, 2º = N−1…; N = jugadores de la ronda), salvo Base. Quien falla, 0; los empates
-  comparten puesto. Toda ronda acaba cuando todos han terminado o se agota el tiempo máximo.
-
-| # | Modo | Palabra | Intentos | Puntos |
-|---|------|---------|----------|--------|
-| 1 | Base | la sortea la plataforma | 6 | fijos: N a cada acertante |
-| 2 | Menos intentos | la sortea la plataforma | 6 | puestos por intentos |
-| 3 | Más rápido | la sortea la plataforma | 6 | puestos solo por tiempo (no acaba al primer acierto) |
-| 4 | Reducción progresiva | la sortea la plataforma | 6, 5, 4, 3, 2 cada vez que sale el modo; luego 2 | puestos por intentos |
-| 5 | Palabra propuesta | la propone un participante por turno, sin sugerencias del diccionario y validada por la plataforma; él no juega esa ronda | 6 | puestos por intentos |
-
-Abierto: tipos (ver la conversación: `modes`, `rounds` en la petición; `mode` y `maxAttempts` por ronda; fuera
-`windowMinutes`, `windowEndsAt`, `startedAt`), y si en modo 5 el turno de proponer rota por todos los jugadores.
+### F6b — Sala y partidas, cinco modos (rediseño del usuario, 2026-12-12/13) — ✅ hecha, tipos VALIDADOS
+Sustituye a la sala de F6 (PRD §11 rediseñado: flujo, RF20b, D19–D21, D27). Desaparecen TOGETHER y **WINDOW**.
+- **Tipos** (validados por el usuario: «adelante con los tipos»): `EPartyMode` {BASE, FEWEST, FASTEST, SHRINKING,
+  PROPOSED}; `ERoomStatus` {OPEN, CLOSED}; `EMatchStatus` {PLAYING, FINISHED, CANCELLED}; `ICreateRoomRequest`
+  {name}; `IMatchConfig` {modes, rounds, playSeconds?, proposeSeconds?, pauseSeconds?}; `IRoomView` {…, match?,
+  lastConfig?, history}; `IMatchView`, `IStanding`, `IMatchSummary`; `IRoundView` con `mode` y `maxAttempts`;
+  comando de consola `CLOSE_ROOM` (antes `CANCEL_ROOM`).
+- La sala es un documento (`IStoredRoom`) con `matches[]`; cada partida lleva su config, sus asientos (los que
+  estaban al lanzar), sus rondas y `nextRoundAt` (la pausa). Las palabras de los modos 1–4 se sortean al lanzar
+  (`drawPartyWords`: no `missing`, no en el calendario, no jugadas en la sala; primero las verificadas).
+- API: `POST /rooms/:token/matches` (lanzar), `…/matches/current/cancel` (parar), `…/propose`,
+  `…/rounds/:n/guess`, `…/remove`, `…/close`. Fuera `start` y `rounds/:n/open`.
+- SPA: entre partidas, clasificación final + configuración del anfitrión (o «esperando») + invitar + jugadores
+  + historial; en partida, tablero, propuesta, pausa con cuenta atrás y clasificación.
+- Consola: columnas Status / Match / Matches, acción **Close**.
+- **Hecho**: 103 tests unitarios y **e2e 15/15** en verde.
 
 ### F7 — Publicación
 - README (qué es, cómo exponer la ruta, API con ejemplos `curl`), guía en `docs/`, icono SVG propio.
@@ -387,6 +385,24 @@ Abierto: tipos (ver la conversación: `modes`, `rounds` en la petición; `mode` 
   el tag y subir con subtree.
 
 ## Estado
+
+**2026-12-13 — F6b hecha (sala y partidas, cinco modos). Pendiente de tu QA; sigue PARADA EN EL GATE de F7.**
+103 tests unitarios en verde (`party.test.ts`: motor puro — los cinco modos, puntos por puestos y empates,
+reducción progresiva 6→2, turnos de propuesta y turno perdido, pausa y ronda siguiente, entrar a mitad de partida,
+parar, cerrar, 24 h sin partida; `rooms.test.ts`: API contra Postgres; `router.test.ts`: rutas nuevas y OpenAPI).
+**E2E 15/15** (`02-party.spec.ts`: 3 jugadores, partida Base + Tu palabra de 2 rondas con pausa, corte del stream
+y resincronización, segunda partida con la config anterior puesta, la consola cierra la sala).
+Decisiones mías (revísalas):
+- **N** en los puntos = jugadores de la ronda (sin el que propone ni los sentados fuera); en Base, N a cada
+  acertante.
+- **Más rápido**: el tiempo cuenta desde que se abre la ronda hasta el acierto, al ms; la ronda espera a todos.
+- **Reducción progresiva**: los intentos bajan cada vez que sale el modo **en la partida** (no en la sala).
+- Se sortean **todas** las palabras de la partida al lanzarla (fuera del bloqueo de la sala); si el diccionario
+  no tiene bastantes, el lanzamiento se rechaza.
+- El e2e sube a mano el límite de peticiones y de salas por día y los devuelve al final (comprobado: 60 y 3).
+- Dev: se borró y recreó la tabla `wordmaster_rooms` (cambió el documento): **se perdieron 24 salas de prueba**.
+- Móvil que no refrescaba: no era la caché sino el ciclo de vida de la pestaña. Al volver (`visibilitychange`,
+  `pageshow`) la SPA resincroniza la sala y rehace el stream; si el stream se cierra, reintenta cada 3 s.
 
 **2026-12-12 — F7 preparada y PARADA EN EL GATE (no publicado nada).** Me pediste seguir con F7 sin pararme, pero
 publicar en npm y subir al repo público no se deshace, y antes hay cosas tuyas sin validar (P4, P5,
@@ -488,3 +504,9 @@ días al 100 %, total 97 %).
 - **P6 (pregunta para el usuario) — calidad de las soluciones sin el DLE.** Con la heurística salen ~3000
   soluciones, con alguna rara (jeliz, ragua, deñar). ¿Bastan, o prefieres una lista de soluciones curada a mano
   (p. ej. las 2000 más frecuentes de un corpus) e importada con «Import»?
+- **P7 (pregunta para el usuario) — faltan palabras comunes** (p. ej. *pesto*). RLA-ES 2.9 da 8 798 formas de 5
+  letras y no tiene *pesto*: la expansión del `.dic` está completa, es cobertura del diccionario. Opciones:
+  (a) añadirlas a mano con «Import»; (b) una segunda fuente abierta (p. ej. Wiktionary, CC BY-SA) como intentos
+  válidos o soluciones.
+- **Comprobación DLE en 403**: Cloudflare bloquea al servidor; recomendado apagar «DLE check» en Settings. El
+  sorteo sigue con las no comprobadas.
