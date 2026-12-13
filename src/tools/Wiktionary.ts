@@ -64,7 +64,40 @@ export const wordsOfEntry = (line: string): string[] => {
     return [word, ...formWords]
 }
 
-export const buildWiktionaryGuesses = (lines: Iterable<string>, known: Set<string>): string[] => {
+// A Spanish page that is a conjugated form of a verb, or a participle: its word, normalized.
+const verbFormOfEntry = (line: string): string | undefined => {
+    let entry: unknown
+    try {
+        entry = JSON.parse(line)
+    }
+    catch {
+        return undefined
+    }
+    if (textOf(entry, 'lang_code') !== 'es') return undefined
+    const pos = textOf(entry, 'pos')
+    if (!(pos === 'participle' || (pos === VERB_POS && isFormOf(entry)))) return undefined
+    return normalizeWord(textOf(entry, 'word') ?? '') ?? undefined
+}
+
+/*
+    The words that are only ever a verb form: a page of a conjugated form or a participle, and no other page of a
+    kept word (a noun, an adjective, an infinitive…) nor a form one lists. For RLA-ES's loose entries (WordList.ts).
+*/
+export const verbFormsOnly = (lines: Iterable<string>): Set<string> => {
+    const verbForms = new Set<string>()
+    const others = new Set<string>()
+    for (const line of lines) {
+        const verbForm = verbFormOfEntry(line)
+        if (verbForm) verbForms.add(verbForm)
+        for (const form of wordsOfEntry(line)) {
+            const word = normalizeWord(form)
+            if (word) others.add(word)
+        }
+    }
+    return new Set([...verbForms].filter(word => !others.has(word)))
+}
+
+export const buildWiktionaryGuesses =(lines: Iterable<string>, known: Set<string>): string[] => {
     const guesses = new Map<string, string>()
     for (const line of lines) {
         for (const form of wordsOfEntry(line)) {
