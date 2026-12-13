@@ -83,6 +83,15 @@ test('lists: base forms as solutions, the other forms of 5 letters as guesses', 
     assert.ok(!guesses.includes('papel'), 'a solution is not repeated as a guess')
 })
 
+test('lists: a plural with an entry of its own is never a solution; a singular in -s that looks like one is', () => {
+    // meses: the plural of mes, which no plural rule gives; revés: a singular, though revé is an entry too (with
+    // no plural of its own, as in es_ES)
+    const [solutions, guesses] = buildWordList([DIC, 'mes', 'meses/S', 'revé', 'revés/S', 'galés/S', 'gal/S'].join('\n'), AFF)
+    assert.ok(!solutions.includes('meses') && guesses.includes('meses'), 'meses: a valid guess, not a solution')
+    assert.ok(solutions.includes('revés'), 'revés stays a solution')
+    assert.ok(solutions.includes('galés'), 'galés is not the plural of gal')
+})
+
 test('lists: no verb conjugation — of a verb its infinitive; loose forms named as verb forms are dropped', () => {
     // R (-o, -amos) is a conjugation: every rule from an infinitive, none going on with a plural
     const [solutions, guesses] = buildWordList([DIC, 'llamar/R', 'cantar/R', 'canto/S'].join('\n'), AFF, new Set(['DARAN']))
