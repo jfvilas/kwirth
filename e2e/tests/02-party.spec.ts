@@ -2,15 +2,18 @@ import { test, expect, Page, Browser } from '@playwright/test'
 import { E2E_PARTY_WORDS, E2E_PREFIX, openWordmaster } from './helpers'
 
 /*
-    E2E of the party rooms (F6, PRD §11) and of the game of the day (F3) on the public page, against the running dev
-    environment. Three players, each in their own browser context (their own localStorage): the host creates the
-    room, one joins by the shared URL (?room=<token>), one by typing the short code.
+    E2E of the party rooms (F6, PRD §11, F6b) and of the game of the day (F3) on the public page, against the running
+    dev environment. Three players, each in their own browser context (their own localStorage): the host creates the
+    room, one joins by the shared URL (?room=<token>), one by typing the short code. The host sets up a match (Base
+    and Your word, two rounds) and launches it: the first round's word is the platform's, unknown to the run, so one
+    player uses all their tries, is shown the word (D26) and the others type it; the second is proposed.
 
     ⛔ Non-destructive:
-    - The dictionary: its own nonsense words (E2E_PARTY_WORDS) go in as valid guesses (never solutions: the
-      calendar cannot draw them) only if none is there, and are deleted at the end.
-    - The rooms it creates stay in the database as finished or cancelled (the console has no delete): the
-      retention (D24) removes them after the configured days. A room left in the lobby by a failure is cancelled.
+    - The dictionary: its own nonsense words (E2E_PARTY_WORDS) go in as valid guesses (never solutions: neither the
+      calendar nor a match can draw them) only if none is there, and are deleted at the end. A match draws its
+      words from the solutions already there: it needs some (the dictionary loaded), and changes none.
+    - The rooms it creates are closed (the console has no delete): the retention (D24) removes them after the
+      configured days. A room left open by a failure is closed by its host.
     - The settings: the limits per address (requests a minute, rooms a day) go up for the run and get back the
       values they had.
     - The game of the day: opening the public page draws today's word if it was not drawn yet, as any visitor's
@@ -23,8 +26,8 @@ let publicUrl = ''
 let importedWords = false
 const players: Page[] = []
 const pageErrors: string[] = []
-let lobbyToken: string | undefined
-let lobbyHost: Page | undefined
+let openToken: string | undefined
+let openHost: Page | undefined
 /*
     The three players and the runs before this one come from the same address: the limits per address (requests a
     minute, rooms a day) go up for the run and get back the values read at its start.
@@ -73,6 +76,34 @@ const erase = async (page: Page): Promise<void> => {
     for (let i = 0; i < 5; i++) await page.keyboard.press('Backspace')
 }
 
+/*
+    A word as a player types it. A drawn word may have accents (they do not count) or Ñ: the keyboard of a desktop
+    has no key for them (Playwright would only insert the text, with no key event), so the accents go and the Ñ is
+    the one of the page's own keyboard, as on a phone.
+*/
+const typeWord = async (page: Page, text: string): Promise<void> => {
+    for (const letter of Array.from(text.toUpperCase())) {
+        if (letter === 'Ñ') await page.locator('.keyboard').getByRole('button', { name: 'Ñ', exact: true }).click()
+        else await page.keyboard.press(letter.normalize('NFD').replace(/\p{M}/gu, ''))
+    }
+}
+
+/*
+    A guess on the board: its row painted with its hints, and its answer processed (the stream may paint the row
+    before the guess's own answer arrives: until then the word is still typed in the next row and a letter is not
+    taken). The last one of a game is not waited for: the board goes.
+*/
+const guess = async (page: Page, text: string, row: number, last = false): Promise<void> => {
+    await typeWord(page, text)
+    await page.keyboard.press('Enter')
+    if (last) return
+    const board = page.getByTestId('party-board')
+    await expect(board.locator('.row').nth(row).locator('.tile.absent, .tile.present, .tile.correct')).toHaveCount(5, { timeout: 10000 })
+    await expect(board.locator('.row').nth(row + 1)).toHaveText('', { timeout: 10000 })
+}
+
+const pointsOf = async (page: Page): Promise<number[]> => (await page.getByTestId('party-standings').locator('li strong').allInnerTexts()).map(Number)
+
 test.beforeAll(async ({ browser }) => {
     test.setTimeout(240_000)
     admin = await browser.newPage()
@@ -113,12 +144,12 @@ test.afterEach(() => {
 
 test.afterAll(async () => {
     test.setTimeout(120_000)
-    // a room this run left in the lobby is cancelled by its host
-    if (lobbyHost && lobbyToken) {
-        await lobbyHost.evaluate(async (token) => {
+    // a room this run left open is closed by its host
+    if (openHost && openToken) {
+        await openHost.evaluate(async (token) => {
             const seats = JSON.parse(localStorage.getItem('wordmaster.rooms') ?? '{}') as Record<string, string>
-            await fetch(`./api/v1/rooms/${token}/cancel`, { method: 'POST', headers: { 'x-wordmaster-player': seats[token] ?? '' } })
-        }, lobbyToken).catch(() => { })
+            await fetch(`./api/v1/rooms/${token}/close`, { method: 'POST', headers: { 'x-wordmaster-player': seats[token] ?? '' } })
+        }, openToken).catch(() => { })
     }
     if (importedWords) {
         // the tests leave the console on another tab: the words are on the dictionary's
@@ -143,16 +174,18 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
     await host.goto(publicUrl)
     await host.getByTestId('landing-party').click()
     await typeName(host, 'Ana e2e')
-    await host.getByTestId('party-mode-together').click()
     await host.getByTestId('party-create').click()
-    await expect(roomOf(host)).toHaveAttribute('data-status', 'lobby', { timeout: 15000 })
+    await expect(roomOf(host)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
+    await expect(roomOf(host)).toHaveAttribute('data-match', 'none')
     const code = (await host.getByTestId('party-room-code').innerText()).trim()
     const token = (await host.getByTestId('party-token').innerText()).trim()
     expect(code).toMatch(/^[A-HJ-NP-Z]{6}$/)
     expect(token).toMatch(/^[0-9a-f-]{36}$/)
-    lobbyHost = host
-    lobbyToken = token
-    await expect(host.getByTestId('party-start')).toBeDisabled()
+    openHost = host
+    openToken = token
+    // alone, the host may set up a match but not launch it
+    await expect(host.getByTestId('party-setup')).toBeVisible()
+    await expect(host.getByTestId('party-launch')).toBeDisabled()
 
     // by the link: the token is already there
     const bea = await newPlayer(browser)
@@ -160,7 +193,7 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
     await expect(bea.getByTestId('party-code')).toHaveValue(token)
     await typeName(bea, 'Bea e2e')
     await bea.getByTestId('party-join').click()
-    await expect(roomOf(bea)).toHaveAttribute('data-status', 'lobby', { timeout: 15000 })
+    await expect(roomOf(bea)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
 
     // by the code, typed (lowercase: it is the same code)
     const carlos = await newPlayer(browser)
@@ -172,122 +205,143 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
     await expect(carlos.locator('.toast')).toContainText('already in the room')
     await typeName(carlos, 'Carlos e2e')
     await carlos.getByTestId('party-join').click()
-    await expect(roomOf(carlos)).toHaveAttribute('data-status', 'lobby', { timeout: 15000 })
+    await expect(roomOf(carlos)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
 
     // the host's list grows by itself (server-sent events)
     for (const p of [host, bea, carlos]) await expect(p.getByTestId('party-players').locator('li')).toHaveCount(3, { timeout: 15000 })
+    await expect(host.getByTestId('party-launch')).toBeEnabled()
+    // only the host sets up matches
+    for (const p of [bea, carlos]) {
+        await expect(p.getByTestId('party-setup')).toHaveCount(0)
+        await expect(p.getByText('Waiting for the host to launch a match')).toBeVisible()
+    }
     // a reload keeps the player in the room (their id in localStorage)
     await bea.reload()
-    await expect(roomOf(bea)).toHaveAttribute('data-status', 'lobby', { timeout: 15000 })
+    await expect(roomOf(bea)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
     await expect(bea.getByTestId('party-players')).toContainText('Bea e2e · you')
 })
 
-test('the rounds: in turns, each proposes a word the others guess; the standings at the end', async () => {
-    test.setTimeout(180_000)
+test('a match: set up and launched by the host; a platform round, the standings in the pause, a proposed round, the end', async () => {
+    test.setTimeout(240_000)
     const [host, bea, carlos] = players
-    await host.getByTestId('party-start').click()
-    for (const p of players) await expect(roomOf(p)).toHaveAttribute('data-status', 'playing', { timeout: 15000 })
-    await expect(host.getByTestId('party-room-code')).toHaveCount(0)
-    lobbyHost = undefined
 
-    for (let round = 1; round <= 3; round++) {
-        // who proposes now: the one whose page asks for a word
-        let proposer: Page | undefined
-        await expect.poll(async () => {
-            for (const p of [host, bea, carlos]) if (await p.getByTestId('party-propose').isVisible()) { proposer = p; return true }
-            return false
-        }, { timeout: 20000 }).toBe(true)
-        const secret = E2E_PARTY_WORDS[round - 1]
-        const decoy = E2E_PARTY_WORDS[3]
-        const guessers = [host, bea, carlos].filter(p => p !== proposer)
-        for (const g of guessers) await expect(g.getByText(/is choosing a word/)).toBeVisible({ timeout: 10000 })
+    // the set-up: Base (chosen to begin with) and Your word; two rounds; a pause long enough to look at it
+    await expect(host.getByTestId('party-mode-base')).toHaveAttribute('aria-pressed', 'true')
+    await host.getByTestId('party-mode-proposed').click()
+    await host.getByTestId('party-rounds').fill('2')
+    await host.getByTestId('party-pause-seconds').fill('8')
+    await host.getByTestId('party-launch').click()
+    for (const p of players) await expect(roomOf(p)).toHaveAttribute('data-match', 'playing', { timeout: 15000 })
 
-        // mobile: one player's stream dies with an error answer (a proxy, a phone asleep) and the browser gives it up
-        const cut = guessers[guessers.length - 1]
-        if (round === 1) {
-            await cut.route(STREAM_URL, r => r.fulfill({ status: 503, body: '' }))
-            await cut.reload()
-            await expect(cut.getByText(/is choosing a word/)).toBeVisible({ timeout: 10000 })
-        }
-
-        await proposer?.getByTestId('party-propose-word').fill('zzzzz')
-        await proposer?.getByTestId('party-propose-send').click()
-        await expect(proposer!.locator('.toast')).toContainText('not in the word list')
-        await proposer?.getByTestId('party-propose-word').fill(secret.toUpperCase())
-        await proposer?.getByTestId('party-propose-send').click()
-
-        if (round === 1) {
-            // with no stream the word that opened never arrives…
-            await expect(guessers[0].getByTestId('party-board')).toBeVisible({ timeout: 15000 })
-            await cut.waitForTimeout(1500)
-            await expect(cut.getByTestId('party-board')).toHaveCount(0)
-            // …until the phone wakes up: the room is read again
-            await cut.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-            await expect(cut.getByTestId('party-board')).toBeVisible({ timeout: 10000 })
-            // and once the way is clear the stream comes back by itself: the rest of the room is live again
-            await cut.unroute(STREAM_URL)
-        }
-
-        for (const [i, g] of guessers.entries()) {
-            await expect(g.getByTestId('party-board')).toBeVisible({ timeout: 15000 })
-            // a guess that is not a word uses no try
-            await g.keyboard.type('ZZZZZ')
-            await g.keyboard.press('Enter')
-            await expect(g.locator('.toast')).toContainText('Not in the word list')
-            await erase(g)
-            // the first one misses once; both get it
-            if (i === 0) {
-                await g.keyboard.type(decoy.toUpperCase())
-                await g.keyboard.press('Enter')
-                await expect(g.getByTestId('party-board').locator('.row').nth(0).locator('.tile.absent, .tile.present, .tile.correct')).toHaveCount(5, { timeout: 10000 })
-                // the stream may paint the row before the guess's own answer arrives: until then the word is still
-                // typed (next row) and a new letter is not taken
-                await expect(g.getByTestId('party-board').locator('.row').nth(1)).toHaveText('', { timeout: 10000 })
-            }
-            await g.keyboard.type(secret.toUpperCase())
-            await g.keyboard.press('Enter')
-            await expect(g.getByTestId('party-board')).toHaveCount(0, { timeout: 15000 })
-        }
-        // closed: everybody sees the word and the points
-        for (const p of [host, bea, carlos]) {
-            const card = p.getByTestId(`party-round-${round}`)
-            await expect(card).toContainText(secret.toUpperCase(), { timeout: 15000 })
-            await expect(card).toContainText('+2')
-            await expect(card).toContainText('+1')
-        }
+    // round 1, Base: the platform's word. Carlos uses his six tries on the run's words and is shown it (D26)
+    for (const p of players) await expect(p.getByTestId('party-board')).toBeVisible({ timeout: 15000 })
+    await expect(host.getByTestId('party-board')).toContainText('Round 1 · Base')
+    for (let i = 0; i < 6; i++) await guess(carlos, E2E_PARTY_WORDS[i % E2E_PARTY_WORDS.length], i, i === 5)
+    await expect(carlos.getByTestId('party-board')).toHaveCount(0, { timeout: 15000 })
+    const shown = carlos.getByTestId('party-round-1').locator('a.rae')
+    await expect(shown).toBeVisible({ timeout: 15000 })
+    const secret = (await shown.innerText()).trim()
+    expect(secret).toMatch(/^\S{5}$/)
+    // still playing, the others do not see it
+    await expect(bea.getByTestId('party-board')).toBeVisible()
+    await expect(bea.locator('a.rae')).toHaveCount(0)
+    for (const p of [host, bea]) {
+        await guess(p, secret, 0, true)
+        await expect(p.getByTestId('party-board')).toHaveCount(0, { timeout: 15000 })
     }
-    for (const p of [host, bea, carlos]) {
-        await expect(roomOf(p)).toHaveAttribute('data-status', 'finished', { timeout: 20000 })
-        await expect(p.getByTestId('party-standings').locator('li')).toHaveCount(3)
+    // the pause: the round's word and points, the standings (Base: 3 to each winner), the next round's countdown
+    for (const p of players) {
+        await expect(p.getByTestId('party-pause')).toBeVisible({ timeout: 15000 })
+        await expect(p.getByTestId('party-round-1')).toContainText(secret.toUpperCase())
+        expect((await pointsOf(p)).sort()).toEqual([0, 3, 3])
     }
-    // every round gave 3 points: 9 in all
-    const points = await host.getByTestId('party-standings').locator('li strong').allInnerTexts()
-    expect(points.map(Number).reduce((a, b) => a + b, 0)).toBe(9)
+
+    // round 2, Your word: who proposes now is the one whose page asks for a word
+    let proposer: Page | undefined
+    await expect.poll(async () => {
+        for (const p of players) if (await p.getByTestId('party-propose').isVisible()) { proposer = p; return true }
+        return false
+    }, { timeout: 20000 }).toBe(true)
+    const guessers = players.filter(p => p !== proposer)
+    for (const g of guessers) await expect(g.getByText(/is choosing a word/)).toBeVisible({ timeout: 10000 })
+
+    // mobile: one player's stream dies with an error answer (a proxy, a phone asleep) and the browser gives it up
+    const cut = guessers[1]
+    await cut.route(STREAM_URL, r => r.fulfill({ status: 503, body: '' }))
+    await cut.reload()
+    await expect(cut.getByText(/is choosing a word/)).toBeVisible({ timeout: 10000 })
+
+    const mine = E2E_PARTY_WORDS[0]
+    await proposer?.getByTestId('party-propose-word').fill('zzzzz')
+    await proposer?.getByTestId('party-propose-send').click()
+    await expect(proposer!.locator('.toast')).toContainText('not in the word list')
+    await proposer?.getByTestId('party-propose-word').fill(mine.toUpperCase())
+    await proposer?.getByTestId('party-propose-send').click()
+
+    // with no stream the word that opened never arrives…
+    await expect(guessers[0].getByTestId('party-board')).toBeVisible({ timeout: 15000 })
+    await cut.waitForTimeout(1500)
+    await expect(cut.getByTestId('party-board')).toHaveCount(0)
+    // …until the phone wakes up: the room is read again
+    await cut.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(cut.getByTestId('party-board')).toBeVisible({ timeout: 10000 })
+    // and once the way is clear the stream comes back by itself: the rest of the match is live again
+    await cut.unroute(STREAM_URL)
+
+    // the first misses once (a word not in the list uses no try), the second gets it at once
+    const [first, second] = guessers
+    await first.keyboard.type('ZZZZZ')
+    await first.keyboard.press('Enter')
+    await expect(first.locator('.toast')).toContainText('Not in the word list')
+    await erase(first)
+    await guess(first, E2E_PARTY_WORDS[3], 0)
+    await guess(first, mine, 1, true)
+    await guess(second, mine, 0, true)
+
+    // the end: the final standings (Base gave 3 + 3, Your word 2 + 1: 9 in all), the room waits for another match
+    for (const p of players) {
+        await expect(roomOf(p)).toHaveAttribute('data-match', 'none', { timeout: 20000 })
+        await expect(p.getByTestId('party-final')).toContainText('Match 1: final standings')
+        await expect(p.getByTestId('party-round-2')).toContainText(mine.toUpperCase())
+        expect((await pointsOf(p)).reduce((a, b) => a + b, 0)).toBe(9)
+        await expect(p.getByTestId('party-history')).toContainText('Match 1')
+    }
+    // the next match's set-up starts as the last one was
+    await expect(host.getByTestId('party-mode-base')).toHaveAttribute('aria-pressed', 'true')
+    await expect(host.getByTestId('party-mode-proposed')).toHaveAttribute('aria-pressed', 'true')
+    await expect(host.getByTestId('party-mode-fewest')).toHaveAttribute('aria-pressed', 'false')
+    await expect(host.getByTestId('party-rounds')).toHaveValue('2')
 })
 
-test('console (RF27): the room is listed as finished; an admin cancels a room that waits, and its players see it', async ({ browser }) => {
+test('console (RF27): the room listed with its match; another launched; an admin closes the room and its players see it', async () => {
+    const [host, bea] = players
     await admin.getByTestId('wordmaster-tab-rooms').click()
-    await expect(admin.getByTestId('wordmaster-rooms')).toContainText('Ana e2e', { timeout: 15000 })
-    const finished = admin.getByTestId('wordmaster-rooms').locator('tr', { hasText: 'Ana e2e' }).first()
-    await expect(finished).toContainText('finished')
+    const row = admin.getByTestId(`wordmaster-room-${openToken}`)
+    await expect(row).toContainText('Ana e2e', { timeout: 15000 })
+    await expect(row).toContainText('open')
 
-    const host = await newPlayer(browser)
-    await host.goto(publicUrl)
-    await host.getByTestId('landing-party').click()
-    await typeName(host, 'Dani e2e')
-    await host.getByTestId('party-mode-fewest').click()
-    await host.getByTestId('party-create').click()
-    await expect(roomOf(host)).toHaveAttribute('data-status', 'lobby', { timeout: 15000 })
-    lobbyToken = (await host.getByTestId('party-token').innerText()).trim()
-    lobbyHost = host
+    // a match needs a mode: none chosen, refused on the page
+    await host.getByTestId('party-mode-base').click()
+    await host.getByTestId('party-mode-proposed').click()
+    await expect(host.getByTestId('party-mode-base')).toHaveAttribute('aria-pressed', 'false')
+    await host.getByTestId('party-launch').click()
+    await expect(host.locator('.toast')).toContainText('one mode at least')
+    // a second match, Your word only: it is on when the admin closes the room
+    await host.getByTestId('party-mode-proposed').click()
+    await host.getByTestId('party-launch').click()
+    for (const p of players.slice(0, 3)) await expect(roomOf(p)).toHaveAttribute('data-match', 'playing', { timeout: 15000 })
 
     await admin.getByTestId('wordmaster-rooms-refresh').click()
-    await admin.getByTestId(`wordmaster-room-cancel-${lobbyToken}`).click()
+    await expect(row).toContainText('playing', { timeout: 15000 })
+    await admin.getByTestId(`wordmaster-room-close-${openToken}`).click()
     await admin.getByRole('button', { name: /^yes$/i }).click()
-    await expect(admin.getByTestId(`wordmaster-room-${lobbyToken}`)).toContainText('cancelled', { timeout: 15000 })
-    await expect(roomOf(host)).toHaveAttribute('data-status', 'cancelled', { timeout: 15000 })
-    await expect(host.getByText('The room was cancelled')).toBeVisible()
-    lobbyHost = undefined
+    await expect(row).toContainText('closed', { timeout: 15000 })
+    for (const p of [host, bea]) {
+        await expect(roomOf(p)).toHaveAttribute('data-status', 'closed', { timeout: 15000 })
+        await expect(p.getByText('The room is closed')).toBeVisible()
+        await expect(p.getByTestId('party-final')).toContainText('Match 2 was stopped')
+    }
+    openHost = undefined
 })
 
 test('the game of the day (F3): an invalid guess, a wrong one, a reload half-way, the right one, the share', async ({ browser }) => {
@@ -306,7 +360,7 @@ test('the game of the day (F3): an invalid guess, a wrong one, a reload half-way
     const secret = (await today.locator('td').nth(2).innerText()).trim()
     test.skip(!secret || secret === 'not played', 'Today has no word yet')
     // a game already played in this browser? a fresh context, so no
-    await player.getByRole('button', { name: 'PLAY' }).click()
+    await player.getByRole('button', { name: 'PLAY', exact: true }).click()
     await expect(player.locator('.board')).toBeVisible()
     await player.keyboard.type('ZZZZZ')
     await player.keyboard.press('Enter')
@@ -317,7 +371,7 @@ test('the game of the day (F3): an invalid guess, a wrong one, a reload half-way
     await expect(player.locator('.board .row').nth(0).locator('.tile.absent, .tile.present, .tile.correct')).toHaveCount(5, { timeout: 10000 })
     await player.reload()
     await expect(player.locator('.board .row').nth(0).locator('.tile.absent, .tile.present, .tile.correct')).toHaveCount(5, { timeout: 10000 })
-    await player.keyboard.type(secret.toUpperCase())
+    await typeWord(player, secret)
     await player.keyboard.press('Enter')
     const sheet = player.locator('.sheet-panel')
     await expect(sheet).toBeVisible({ timeout: 10000 })
