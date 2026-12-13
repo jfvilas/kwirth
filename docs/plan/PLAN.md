@@ -504,9 +504,9 @@ días al 100 %, total 97 %).
 - **P6 (pregunta para el usuario) — calidad de las soluciones sin el DLE.** Con la heurística salen ~3000
   soluciones, con alguna rara (jeliz, ragua, deñar). ¿Bastan, o prefieres una lista de soluciones curada a mano
   (p. ej. las 2000 más frecuentes de un corpus) e importada con «Import»?
-- **P7 (pregunta para el usuario) — faltan palabras comunes** (p. ej. *pesto*). RLA-ES 2.9 da 8 798 formas de 5
-  letras y no tiene *pesto*: la expansión del `.dic` está completa, es cobertura del diccionario. Opciones:
-  (a) añadirlas a mano con «Import»; (b) una segunda fuente abierta (p. ej. Wiktionary, CC BY-SA) como intentos
-  válidos o soluciones.
+- ~~**P7** — faltan palabras comunes (p. ej. *pesto*)~~ — **cerrada el 2026-12-13**: Wiktionary como segunda
+  fuente, **solo intentos válidos** y **sin conjugaciones verbales** (usuario). `tools/wiktionary.mjs` sobre la
+  extracción de kaikki.org (2026-12-11) → `Wiktionary.generated.ts`, 2 384 palabras que RLA-ES no tiene (17 KB);
+  licencia CC BY-SA 4.0 en `assets/wiktionary/`. Consola: «Load Wiktionary» (`LOAD_WIKTIONARY`, validado).
 - **Comprobación DLE en 403**: Cloudflare bloquea al servidor; recomendado apagar «DLE check» en Settings. El
   sorteo sigue con las no comprobadas.
