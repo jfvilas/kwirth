@@ -308,6 +308,9 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                 <Button variant='outlined' size='small' startIcon={<Upload />} disabled={!canWrite}
                     onClick={() => confirm('Load RLA-ES', 'Import the Spanish dictionary that comes with Wordmaster (RLA-ES): its base forms as solutions, every other form as a valid guess. Words already there keep their marks.', () => sendCommand(EWordmasterCommand.LOAD_RLA_ES, {}, true))}
                     data-testid='wordmaster-load-rlaes'>Load RLA-ES</Button>
+                <Button variant='outlined' size='small' startIcon={<Upload />} disabled={!canWrite}
+                    onClick={() => confirm('Load Wiktionary', 'Import the words of the Spanish Wiktionary that RLA-ES does not have (pesto, biota…), as valid guesses only: none becomes a solution, and no verb conjugation comes in. Words already there keep their marks.', () => sendCommand(EWordmasterCommand.LOAD_WIKTIONARY, {}, true))}
+                    data-testid='wordmaster-load-wiktionary'>Load Wiktionary</Button>
                 <Button variant='outlined' size='small' startIcon={<Upload />} disabled={!canWrite} onClick={() => setImportOpen(true)} data-testid='wordmaster-import'>Import</Button>
                 <Button variant='outlined' size='small' startIcon={<Download />} disabled={data.busy} onClick={() => sendCommand(EWordmasterCommand.EXPORT_WORDS, { solutionsOnly: data.solutionsOnly })} data-testid='wordmaster-export'>Export</Button>
             </Box>

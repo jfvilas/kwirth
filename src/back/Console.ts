@@ -13,6 +13,7 @@ import { listRooms, withRoom } from './db/RoomRepository'
 import { RoomError, closeRoom } from './party/RoomEngine'
 import { publish } from './party/Rooms'
 import { RLA_ES_GUESSES, RLA_ES_SOLUTIONS } from './dictionary/RlaEs.generated'
+import { WIKTIONARY_GUESSES } from './dictionary/Wiktionary.generated'
 import { dayOfWord, listDays, pinDay } from './db/CalendarRepository'
 import { listStats } from './db/StatsRepository'
 import { getSettings, saveSettings } from './db/SettingsRepository'
@@ -190,6 +191,15 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
                 imported: (await upsertWords(solutions)) + (await upsertWords(guesses)),
                 rejected: [...solutionsResult.rejected, ...guessesResult.rejected]
             }
+            applyDleSetting(settings)
+            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords(), dle: await getDleChecker().state() }
+        }
+
+        case EWordmasterCommand.LOAD_WIKTIONARY: {
+            requireAdmin(canAdmin, 'import words')
+            // Valid guesses only: a word already a solution stays one (upsertWords never demotes), none becomes one.
+            const [guesses, result] = parseWordList(WIKTIONARY_GUESSES, false)
+            result.imported = await upsertWords(guesses)
             applyDleSetting(settings)
             return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords(), dle: await getDleChecker().state() }
         }

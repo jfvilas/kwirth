@@ -352,6 +352,7 @@ export enum EWordmasterCommand {
     GET_SETTINGS = 'getsettings',       // VIEW
     SET_SETTINGS = 'setsettings',       // ADMIN
     LOAD_RLA_ES = 'loadrlaes',          // ADMIN (F5): import the bundled RLA-ES lists
+    LOAD_WIKTIONARY = 'loadwiktionary', // ADMIN: import the bundled Wiktionary list, as valid guesses only
     GET_DLE = 'getdle',                 // VIEW (F5): the checker's state
     CHECK_DLE = 'checkdle',             // ADMIN (F5): requeue the UNKNOWN words and (re)start the checker
     LIST_ROOMS = 'listrooms',           // VIEW (F6): the rooms, the open ones first
