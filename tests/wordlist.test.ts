@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { expand, parseAff, parseDic } from '../src/tools/Hunspell'
 import { buildWordList } from '../src/tools/WordList'
+import { buildWiktionaryGuesses, wordsOfEntry } from '../src/tools/Wiktionary'
 
 /*
     F5: the hunspell reader and the RLA-ES → lists heuristic, on a tiny .aff/.dic written the way es_ES's are.
@@ -80,4 +81,36 @@ test('lists: base forms as solutions, the other forms of 5 letters as guesses', 
     assert.ok(guesses.includes('mesas'))
     assert.ok(!guesses.includes('lucas'))
     assert.ok(!guesses.includes('papel'), 'a solution is not repeated as a guess')
+})
+
+// Lines the way kaikki.org's extraction of the Spanish Wiktionary writes them (fields cut down to what is read).
+const WIKTIONARY = [
+    { word: 'pesto', pos: 'noun', lang_code: 'es', senses: [{ glosses: ['Salsa'] }], forms: [{ form: 'pestos', tags: ['plural'] }] },
+    { word: 'pestos', pos: 'noun', lang_code: 'es', tags: ['form-of'], senses: [{ tags: ['form-of'], form_of: [{ word: 'pesto' }] }] },
+    { word: 'yurta', pos: 'noun', lang_code: 'es', forms: [{ form: 'yurtas' }] },
+    { word: 'vapear', pos: 'verb', lang_code: 'es', forms: [{ form: 'vapeo' }, { form: 'vapeé' }] },
+    { word: 'cazar', pos: 'verb', lang_code: 'es', senses: [{ glosses: ['Perseguir'] }] },
+    { word: 'logué', pos: 'verb', lang_code: 'es', senses: [{ tags: ['form-of'], form_of: [{ word: 'loguear' }] }] },
+    { word: 'plegá', pos: 'verb', lang_code: 'es', tags: ['form-of'], senses: [{ glosses: ['Segunda persona'] }] },
+    { word: 'amado', pos: 'participle', lang_code: 'es' },
+    { word: 'Lucas', pos: 'name', lang_code: 'es' },
+    { word: 'lucas', pos: 'name', lang_code: 'es' },
+    { word: 'aprox', pos: 'abbrev', lang_code: 'es' },
+    { word: 'bimbo', pos: 'noun', lang_code: 'it' },
+    { word: 'papel', pos: 'noun', lang_code: 'es' },
+    { word: 'biota', pos: 'noun', lang_code: 'es', forms: [{ form: 'Biota' }] }
+].map(o => JSON.stringify(o))
+
+test('Wiktionary: Spanish words of 5 letters, no conjugations, no proper nouns, none RLA-ES already has', () => {
+    const guesses = buildWiktionaryGuesses([...WIKTIONARY, 'not json'], new Set(['PAPEL']))
+    assert.deepEqual(guesses, ['biota', 'cazar', 'pesto', 'yurta'])
+})
+
+test('Wiktionary: a verb gives its infinitive only; a noun its forms', () => {
+    assert.deepEqual(wordsOfEntry(WIKTIONARY[3]), ['vapear'])
+    assert.deepEqual(wordsOfEntry(WIKTIONARY[0]), ['pesto', 'pestos'])
+    assert.deepEqual(wordsOfEntry(WIKTIONARY[5]), [])
+    assert.deepEqual(wordsOfEntry(WIKTIONARY[6]), [])
+    assert.deepEqual(wordsOfEntry(WIKTIONARY[7]), [])
+    assert.deepEqual(wordsOfEntry('{'), [])
 })

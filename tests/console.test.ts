@@ -212,6 +212,21 @@ test('RLA-ES: the bundled lists load as solutions and guesses', async () => {
     assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'gatos' })).words?.find(w => w.word === 'GATOS')?.isSolution, false)
 })
 
+test('Wiktionary: the bundled list loads as valid guesses only, and never demotes a solution', async () => {
+    await assert.rejects(viewer(EWordmasterCommand.LOAD_WIKTIONARY), /not allowed/)
+    const before = await viewer(EWordmasterCommand.OVERVIEW)
+    const loaded = await admin(EWordmasterCommand.LOAD_WIKTIONARY)
+    getDleChecker().stop()
+    assert.equal(loaded.subtype, EWordmasterMessageSubtype.IMPORT)
+    assert.deepEqual(loaded.importResult?.rejected, [])
+    assert.ok((loaded.importResult?.received ?? 0) > 2000, `received: ${loaded.importResult?.received}`)
+    // not one more solution
+    assert.equal(loaded.counts?.solutions, before.counts?.solutions)
+    const pesto = (await viewer(EWordmasterCommand.LIST_WORDS, { search: 'pesto' })).words?.find(w => w.word === 'PESTO')
+    assert.equal(pesto?.isSolution, false)
+    assert.equal(pesto?.display, 'pesto')
+})
+
 test('an unknown command is refused', async () => {
     await assert.rejects(viewer('nonsense' as EWordmasterCommand), /Unknown command/)
 })
