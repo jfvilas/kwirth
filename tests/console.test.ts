@@ -205,7 +205,8 @@ test('RLA-ES: the bundled lists load as solutions and guesses', async () => {
     getDleChecker().stop()
     assert.equal(loaded.subtype, EWordmasterMessageSubtype.IMPORT)
     assert.deepEqual(loaded.importResult?.rejected, [])
-    assert.ok((loaded.counts?.solutions ?? 0) > 2500, `solutions: ${loaded.counts?.solutions}`)
+    // curated by frequency: the common words only (some 1 300)
+    assert.ok((loaded.counts?.solutions ?? 0) > 1200, `solutions: ${loaded.counts?.solutions}`)
     assert.ok((loaded.counts?.words ?? 0) > 4500, `words: ${loaded.counts?.words}`)
     // a base form is a solution, its plural only a guess
     assert.equal((await viewer(EWordmasterCommand.LIST_WORDS, { search: 'campo' })).words?.find(w => w.word === 'CAMPO')?.isSolution, true)
