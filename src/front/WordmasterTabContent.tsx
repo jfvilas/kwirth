@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { IContentProps, ChannelAppBar, ChannelNotStarted, EDialogKind, ENotifyLevel, KwirthDialog, MsgBoxButtons, MsgBoxOk, MsgBoxYesNo, TableToolbar } from '@kwirthmagnify/kwirth-common-front'
 import { EInstanceMessageAction, EInstanceMessageFlow, EInstanceMessageType } from '@kwirthmagnify/kwirth-common'
 import { Box,Button, Checkbox, Chip, DialogContent, Drawer, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Select, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Tooltip, Typography, useTheme } from '@mui/material'
-import { BarChart as BarChartIcon, ContentCopy, Delete, Description, Download, Edit, ExitToApp, Launch, Menu as MenuIcon, MoreVert, Refresh, Schedule, Settings, Subject, Upload } from '@kwirthmagnify/kwirth-common-front/icons'
+import { BarChart as BarChartIcon, Block, ContentCopy, Delete, Description, Download, Edit, ExitToApp, Launch, Menu as MenuIcon, MoreVert, Refresh, Schedule, Settings, Subject, Upload } from '@kwirthmagnify/kwirth-common-front/icons'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import { WordmasterTile } from './icons'
 import { EStatsPeriod, EWordmasterTab, IWordmasterData } from './WordmasterData'
@@ -203,8 +203,8 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
         return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId, data?.dle?.running])
-    const rooms = useStandardTable<IRoomSummary>(data?.rooms ?? [], r => [r.hostName, r.code ?? '', r.mode, r.status, r.token], 'createdAt',
-        { createdAt: 170, hostName: 160, mode: 120, status: 110, players: 90, rounds: 90, code: 100, endedAt: 170 }, 'wordmaster-rooms', undefined, 'desc')
+    const rooms = useStandardTable<IRoomSummary>(data?.rooms ?? [], r => [r.hostName, r.code ?? '', r.status, r.token], 'createdAt',
+        { createdAt: 170, hostName: 160, status: 110, playing: 100, players: 90, matches: 100, code: 100, lastActivityAt: 170 }, 'wordmaster-rooms', undefined, 'desc')
     const calendar = useStandardTable<ICalendarDay>(calendarRows, d => [d.date, String(d.number), d.display], 'date', { date: 140, number: 100, display: 200, pinned: 120 }, 'wordmaster-calendar', undefined, 'desc')
     const stats = useStandardTable<IDailyStats>(data?.stats ?? [], s => [s.date], 'date', { date: 140, started: 110, finished: 110, won: 110 }, 'wordmaster-stats', undefined, 'desc')
 
@@ -413,29 +413,29 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     )
 
     // ── Rooms (F6, RF27) ─────────────────────────────────────────────────────────────────────────────────────────
-    const activeRoom = (r: IRoomSummary): boolean => r.status === ERoomStatus.LOBBY || r.status === ERoomStatus.PLAYING
+    const activeRoom = (r: IRoomSummary): boolean => r.status === ERoomStatus.OPEN
     const when = (iso?: string): string => iso ? iso.replace('T', ' ').slice(0, 16) : ''
     const roomsTab = (
         <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }}>
                 <Typography variant='body2' sx={{ color: 'text.secondary', flex: 1 }}>
-                    The party rooms players create on the public page. A finished or cancelled room is deleted after {data.settings?.partyRetentionDays ?? 30} days.
+                    The party rooms players create on the public page, where their hosts launch matches. A room with no match for a day closes; a closed room is deleted after {data.settings?.partyRetentionDays ?? 30} days.
                 </Typography>
                 <Button variant='outlined' size='small' startIcon={<Refresh />} disabled={data.busy} onClick={() => sendCommand(EWordmasterCommand.LIST_ROOMS)} data-testid='wordmaster-rooms-refresh'>Refresh</Button>
             </Box>
             <TableToolbar title='Rooms' shown={rooms.shown.length} total={data.rooms?.length ?? 0} filter={rooms.filter} onFilter={rooms.setFilter} placeholder='Filter rooms…' testId='wordmaster-rooms-toolbar'
-                detail={`${(data.rooms ?? []).filter(activeRoom).length} active`} />
+                detail={`${(data.rooms ?? []).filter(activeRoom).length} open · ${(data.rooms ?? []).filter(r => r.playing).length} playing`} />
             <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, mr: 1 }}>
                 <Table size='small' stickyHeader data-testid='wordmaster-rooms' sx={{ tableLayout: 'fixed', width: '100%' }}>
                     <TableHead><TableRow>
                         {rooms.header('createdAt', 'Created')}
                         {rooms.header('hostName', 'Host')}
-                        {rooms.header('mode', 'Mode')}
                         {rooms.header('status', 'Status')}
+                        {rooms.header('playing', 'Match')}
                         {rooms.header('players', 'Players', 'right')}
-                        {rooms.header('rounds', 'Rounds', 'right')}
+                        {rooms.header('matches', 'Matches', 'right')}
                         {rooms.header('code', 'Code')}
-                        {rooms.header('endedAt', 'Ended')}
+                        {rooms.header('lastActivityAt', 'Last activity')}
                         <TableCell sx={{ width: 80 }} align='right'>Actions</TableCell>
                     </TableRow></TableHead>
                     <TableBody>
@@ -444,17 +444,17 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                                 <TableRow key={r.token} hover data-testid={`wordmaster-room-${r.token}`}>
                                     <TableCell sx={cellText}>{when(r.createdAt)}</TableCell>
                                     <TableCell sx={cellText}>{r.hostName}</TableCell>
-                                    <TableCell sx={cellText}>{r.mode}</TableCell>
                                     <TableCell sx={{ ...cellText, color: activeRoom(r) ? 'success.main' : 'text.secondary' }}>{r.status}</TableCell>
+                                    <TableCell sx={{ ...cellText, color: r.playing ? 'success.main' : 'text.secondary' }}>{r.playing ? 'playing' : '—'}</TableCell>
                                     <TableCell align='right'>{r.players}</TableCell>
-                                    <TableCell align='right'>{r.rounds}</TableCell>
+                                    <TableCell align='right'>{r.matches}</TableCell>
                                     <TableCell sx={{ ...cellText, fontFamily: 'monospace' }}>{r.code ?? ''}</TableCell>
-                                    <TableCell sx={cellText}>{when(r.endedAt)}</TableCell>
+                                    <TableCell sx={cellText}>{when(r.lastActivityAt)}</TableCell>
                                     <TableCell align='right' sx={{ py: 0 }}>
-                                        <Tooltip title='Cancel the room'><span>
-                                            <IconButton size='small' disabled={!canWrite || !activeRoom(r)} data-testid={`wordmaster-room-cancel-${r.token}`}
-                                                onClick={() => confirm('Cancel room', `Cancel ${r.hostName}'s room for all its players?`, () => sendCommand(EWordmasterCommand.CANCEL_ROOM, { token: r.token }, true))}>
-                                                <Delete fontSize='small' />
+                                        <Tooltip title='Close the room'><span>
+                                            <IconButton size='small' disabled={!canWrite || !activeRoom(r)} data-testid={`wordmaster-room-close-${r.token}`}
+                                                onClick={() => confirm('Close room', `Close ${r.hostName}'s room for all its players? A match being played stops.`, () => sendCommand(EWordmasterCommand.CLOSE_ROOM, { token: r.token }, true))}>
+                                                <Block fontSize='small' />
                                             </IconButton>
                                         </span></Tooltip>
                                     </TableCell>
@@ -638,9 +638,9 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                             onChange={e => setField({ partyMaxPlayers: Number(e.target.value) })} data-testid='wordmaster-settings-party-players' />
                         <TextField size='small' type='number' label='Rooms per player a day' value={form?.partyRoomsPerClientPerDay ?? ''}
                             onChange={e => setField({ partyRoomsPerClientPerDay: Number(e.target.value) })} data-testid='wordmaster-settings-party-daily' />
-                        <TextField size='small' type='number' label='Active rooms at a time' value={form?.partyMaxActiveRooms ?? ''}
+                        <TextField size='small' type='number' label='Open rooms at a time' value={form?.partyMaxActiveRooms ?? ''}
                             onChange={e => setField({ partyMaxActiveRooms: Number(e.target.value) })} data-testid='wordmaster-settings-party-active' />
-                        <TextField size='small' type='number' label='Days a finished room is kept' value={form?.partyRetentionDays ?? ''}
+                        <TextField size='small' type='number' label='Days a closed room is kept' value={form?.partyRetentionDays ?? ''}
                             onChange={e => setField({ partyRetentionDays: Number(e.target.value) })} data-testid='wordmaster-settings-party-retention' />
                     </Box>
                 </DialogContent>
