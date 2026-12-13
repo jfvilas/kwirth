@@ -60,8 +60,16 @@ export const buildWordList = (dicText: string, affText: string, verbFormsOnly: S
     for (const entry of entries) {
         for (const form of expand(entry, affixes)) if (form !== entry.stem && !derivedFrom.has(form)) derivedFrom.set(form, entry.stem)
     }
+    /*
+        ⛔ A plural is never a solution (the user, 2026-12-13). Some plurals are entries of their own, with flags of
+        their own, which no plural rule gives (the plural of a word in -s: buses, meses): a stem in -es or -s whose
+        singular, without it, is another entry is one; -s only after an unaccented vowel (casa → casas). Exact
+        letters: galés and danés are not gal and dan, and revés is not revé.
+    */
+    const isPluralOfEntry = (stem: string): boolean =>
+        (stem.endsWith('es') && flagsOf.has(stem.slice(0, -2))) || (/[aeiou]s$/.test(stem) && flagsOf.has(stem.slice(0, -1)))
     const isBaseForm = (stem: string): boolean => {
-        if (!flagsOf.get(stem)) return false
+        if (!flagsOf.get(stem) || isPluralOfEntry(stem)) return false
         const source = derivedFrom.get(stem)
         if (source === undefined) return true
         return !(stem.endsWith('s') && !source.endsWith('s'))
