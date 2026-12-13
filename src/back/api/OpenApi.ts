@@ -1,6 +1,8 @@
 import {
-    EApiError, EGuessRejection, EHint, EPartyMode, ERoomStatus, ERoundStatus, MAX_ATTEMPTS, PLAYER_HEADER, ROOMS, WORD_LENGTH
+    EApiError, EGuessRejection, EHint, EMatchStatus, EPartyMode, ERoomStatus, ERoundStatus, MAX_ATTEMPTS, PLAYER_HEADER,
+    ROOMS, WORD_LENGTH
 } from '../../common/WordmasterTypes'
+import { MAX_ROUNDS } from '../party/RoomEngine'
 
 // RF13: the public API's contract, served at /api/v1/openapi.json with this Kwirth's address as its server.
 
@@ -69,16 +71,16 @@ const roomPaths = {
             responses: { '200': { description: 'text/event-stream' }, ...errors(404, 429, 503) }
         }
     },
-    [`${ROOMS}/{token}/start`]: roomAction('Start the room (the host)'),
-    [`${ROOMS}/{token}/propose`]: roomAction("Propose the word of your turn", {
+    [`${ROOMS}/{token}/matches`]: roomAction('Set up a match and launch it (the host): played by who is in the room now', {
+        requestBody: { required: true, content: json('MatchConfig') }
+    }),
+    [`${ROOMS}/{token}/matches/current/cancel`]: roomAction('Stop the match being played (the host)'),
+    [`${ROOMS}/{token}/propose`]: roomAction('Propose the word of your turn (a PROPOSED round)', {
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['word'], properties: { word: { type: 'string' } } } } } }
     }),
-    [`${ROOMS}/{token}/rounds/{round}/open`]: {
-        post: { ...roomAction('Open a round: in window mode, your clock starts').post, parameters: [tokenPath, roundPath, playerHeader] }
-    },
     [`${ROOMS}/{token}/rounds/{round}/guess`]: {
         post: {
-            summary: 'A guess in a round',
+            summary: 'A guess in a round of the match being played',
             parameters: [tokenPath, roundPath, playerHeader],
             requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['guess'], properties: { guess: { type: 'string' } } } } } },
             responses: { '200': { description: 'The guess, taken or rejected, and the room', content: json('PartyGuessReply') }, ...errors(400, 403, 404, 409, 429, 503) }
@@ -87,7 +89,7 @@ const roomPaths = {
     [`${ROOMS}/{token}/remove`]: roomAction('Take a player out (the host)', {
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['seat'], properties: { seat: { type: 'integer' } } } } } }
     }),
-    [`${ROOMS}/{token}/cancel`]: roomAction('Cancel the room (the host)')
+    [`${ROOMS}/{token}/close`]: roomAction('Close the room (the host): its match, if any, stops')
 }
 
 export const openApiFor = (serverUrl: string) => ({
@@ -169,20 +171,30 @@ export const openApiFor = (serverUrl: string) => ({
             RevealedWord: revealed,
             CreateRoom: {
                 type: 'object',
-                required: ['name', 'mode'],
+                required: ['name'],
                 properties: {
-                    name: { type: 'string', maxLength: 20, description: "The host's visible name" },
-                    mode: { type: 'string', enum: Object.values(EPartyMode) },
-                    proposeSeconds: { type: 'integer', description: 'Time to propose a word: 60 live, 900 in window mode by default' },
-                    playSeconds: { type: 'integer', description: 'Live modes: time to play a round, 180 by default' },
-                    windowMinutes: { type: 'integer', description: 'Window mode: how long the room lasts, 240 by default' }
+                    name: { type: 'string', maxLength: 20, description: "The host's visible name" }
+                }
+            },
+            MatchConfig: {
+                type: 'object',
+                required: ['modes', 'rounds'],
+                properties: {
+                    modes: {
+                        type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: Object.values(EPartyMode) },
+                        description: 'The rounds rotate through them, in this enum\'s order'
+                    },
+                    rounds: { type: 'integer', minimum: 1, maximum: MAX_ROUNDS },
+                    playSeconds: { type: 'integer', description: 'Each round\'s max time: 180 by default' },
+                    proposeSeconds: { type: 'integer', description: 'PROPOSED rounds: the time to give the word, 60 by default' },
+                    pauseSeconds: { type: 'integer', description: 'The standings between rounds: 10 by default' }
                 }
             },
             JoinRoom: {
                 type: 'object',
                 required: ['room', 'name'],
                 properties: {
-                    room: { type: 'string', description: "The room's token, or its 6-letter code while it may be joined" },
+                    room: { type: 'string', description: "The room's token, or its 6-letter code while it is open" },
                     name: { type: 'string', maxLength: 20 }
                 }
             },
@@ -200,12 +212,35 @@ export const openApiFor = (serverUrl: string) => ({
                 properties: {
                     token: { type: 'string', format: 'uuid' },
                     code: { type: 'string' },
-                    mode: { type: 'string', enum: Object.values(EPartyMode) },
                     status: { type: 'string', enum: Object.values(ERoomStatus) },
                     now: { type: 'string', format: 'date-time' },
                     me: { type: 'object' },
                     players: { type: 'array', items: { type: 'object' } },
-                    rounds: { type: 'array', items: { type: 'object', properties: { status: { type: 'string', enum: Object.values(ERoundStatus) } } } }
+                    match: {
+                        type: 'object',
+                        description: 'The match being played, or the last one',
+                        properties: {
+                            number: { type: 'integer' },
+                            status: { type: 'string', enum: Object.values(EMatchStatus) },
+                            config: { $ref: '#/components/schemas/MatchConfig' },
+                            seats: { type: 'array', items: { type: 'integer' } },
+                            rounds: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        mode: { type: 'string', enum: Object.values(EPartyMode) },
+                                        maxAttempts: { type: 'integer' },
+                                        status: { type: 'string', enum: Object.values(ERoundStatus) }
+                                    }
+                                }
+                            },
+                            standings: { type: 'array', items: { type: 'object', properties: { seat: { type: 'integer' }, points: { type: 'integer' }, place: { type: 'integer' } } } },
+                            nextRoundAt: { type: 'string', format: 'date-time', description: 'During the pause after a round' }
+                        }
+                    },
+                    lastConfig: { $ref: '#/components/schemas/MatchConfig' },
+                    history: { type: 'array', items: { type: 'object' }, description: "The room's matches, newest first" }
                 }
             },
             PartyGuessReply: {

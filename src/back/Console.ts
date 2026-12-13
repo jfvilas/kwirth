@@ -10,7 +10,7 @@ import { ensureSchemaOnce } from './db/Schema'
 import { countWords, deleteWord, exportWords, getWord, listWords, requeueUnknown, setSolution, upsertWords } from './db/WordRepository'
 import { getDleChecker } from './dictionary/Dle'
 import { listRooms, withRoom } from './db/RoomRepository'
-import { RoomError, cancelRoom } from './party/RoomEngine'
+import { RoomError, closeRoom } from './party/RoomEngine'
 import { publish } from './party/Rooms'
 import { RLA_ES_GUESSES, RLA_ES_SOLUTIONS } from './dictionary/RlaEs.generated'
 import { dayOfWord, listDays, pinDay } from './db/CalendarRepository'
@@ -197,10 +197,10 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
         case EWordmasterCommand.LIST_ROOMS:
             return { subtype: EWordmasterMessageSubtype.ROOMS, canAdmin, rooms: await listRooms(MAX_ROOMS_LISTED) }
 
-        case EWordmasterCommand.CANCEL_ROOM: {
-            requireAdmin(canAdmin, 'cancel rooms')
+        case EWordmasterCommand.CLOSE_ROOM: {
+            requireAdmin(canAdmin, 'close rooms')
             const token = request.token ?? ''
-            const done = await withRoom(token, room => { cancelRoom(room, now); return [true, undefined] }).catch((err: unknown) => {
+            const done = await withRoom(token, room => { closeRoom(room, now); return [true, undefined] }).catch((err: unknown) => {
                 if (err instanceof RoomError) refuse(err.message)
                 throw err
             })

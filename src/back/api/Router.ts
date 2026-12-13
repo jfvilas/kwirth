@@ -3,8 +3,8 @@ import { getDce, hasDce } from '@kwirthmagnify/kwirth-common-back'
 import type { ISwaggerUi } from '@kwirthmagnify/kwirth-dce-swagger-ui'
 import { API_V1, API_DOCS, EApiError, IApiErrorBody, IRoomView, PLAYER_HEADER, ROOMS, SWAGGER_UI_DCE } from '../../common/WordmasterTypes'
 import {
-    IReply, answerCancel, answerCreate, answerJoin, answerOpen, answerPartyGuess, answerPropose, answerRemove, answerRoom,
-    answerStart, streamStart, subscribe
+    IReply, answerCancelMatch, answerClose, answerCreate, answerJoin, answerLaunch, answerPartyGuess, answerPropose,
+    answerRemove, answerRoom, streamStart, subscribe
 } from '../party/Rooms'
 import { answerGuess, answerSolution, answerToday, currentSettings } from './Answers'
 import { openApiFor } from './OpenApi'
@@ -68,12 +68,12 @@ const addRoomRoutes = (api: Router, log: (text: string) => void): void => {
     api.post(ROOMS, async (req: Request, res: Response) => send(res, await answerCreate(log, req.body, clientOf(req.headers['x-forwarded-for'], req.socket.remoteAddress))))
     api.post(`${ROOMS}/join`, async (req: Request, res: Response) => send(res, await answerJoin(log, req.body)))
     api.get(`${ROOMS}/:token`, async (req: Request, res: Response) => send(res, await answerRoom(log, req.params.token, player(req))))
-    api.post(`${ROOMS}/:token/start`, async (req: Request, res: Response) => send(res, await answerStart(log, req.params.token, player(req))))
+    api.post(`${ROOMS}/:token/matches`, async (req: Request, res: Response) => send(res, await answerLaunch(log, req.params.token, player(req), req.body)))
+    api.post(`${ROOMS}/:token/matches/current/cancel`, async (req: Request, res: Response) => send(res, await answerCancelMatch(log, req.params.token, player(req))))
     api.post(`${ROOMS}/:token/propose`, async (req: Request, res: Response) => send(res, await answerPropose(log, req.params.token, player(req), req.body)))
-    api.post(`${ROOMS}/:token/rounds/:round/open`, async (req: Request, res: Response) => send(res, await answerOpen(log, req.params.token, player(req), roundOf(req))))
     api.post(`${ROOMS}/:token/rounds/:round/guess`, async (req: Request, res: Response) => send(res, await answerPartyGuess(log, req.params.token, player(req), roundOf(req), req.body)))
     api.post(`${ROOMS}/:token/remove`, async (req: Request, res: Response) => send(res, await answerRemove(log, req.params.token, player(req), req.body)))
-    api.post(`${ROOMS}/:token/cancel`, async (req: Request, res: Response) => send(res, await answerCancel(log, req.params.token, player(req))))
+    api.post(`${ROOMS}/:token/close`, async (req: Request, res: Response) => send(res, await answerClose(log, req.params.token, player(req))))
 
     // D25: the room as this player sees it, again on every change, as server-sent events.
     api.get(`${ROOMS}/:token/events`, async (req: Request, res: Response) => {

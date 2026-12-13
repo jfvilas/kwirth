@@ -1,17 +1,17 @@
 import { randomInt, randomUUID } from 'crypto'
 import {
-    EApiError, EGuessRejection, ERoomStatus, IApiErrorBody, ICreateRoomRequest, IJoinRoomRequest, IPartyGuessReply,
-    IRoomEntry, IRoomView, IWordmasterSettings, WORD_LENGTH
+    EApiError, EGuessRejection, IApiErrorBody, ICreateRoomRequest, IJoinRoomRequest, IPartyGuessReply, IRoomEntry,
+    IRoomView, IWordmasterSettings, WORD_LENGTH
 } from '../../common/WordmasterTypes'
 import { normalizeWord } from '../../common/Engine'
 import { currentSettings } from '../api/Answers'
-import { getWord, knownWords } from '../db/WordRepository'
+import { drawPartyWords, getWord, knownWords } from '../db/WordRepository'
 import {
-    codeInUse, countActiveRooms, deleteEndedBefore, dueRooms, insertRoom, readRoom, tokenOfCode, withRoom
+    codeInUse, countActiveRooms, deleteClosedBefore, dueRooms, insertRoom, readRoom, tokenOfCode, withRoom
 } from '../db/RoomRepository'
 import {
-    IStoredRoom, RoomError, advance, cancelByHost, guessWord, joinRoom, newRoom, openRound, playerOf, proposeWord,
-    removePlayer, startRoom, viewFor
+    IStoredRoom, RoomError, advance, cancelMatch, closeByHost, drawnRounds, guessWord, joinRoom, launchMatch,
+    matchConfig, newRoom, playerOf, proposeWord, removePlayer, viewFor, wordsPlayed
 } from './RoomEngine'
 
 /*
@@ -160,7 +160,7 @@ export const answerCreate = (log: (text: string) => void, body: unknown, client:
         return { status: 201, body: { playerId, room: viewFor(room, playerId, now) } }
     }, now)
 
-// RF21: by the token or by the short code, until the room starts.
+// RF21: by the token or by the short code, while the room is open.
 export const answerJoin = (log: (text: string) => void, body: unknown, now: Date = new Date()): Promise<IReply<IRoomEntry>> =>
     guarded(log, async (settings) => {
         const request = (body ?? {}) as IJoinRoomRequest
@@ -193,8 +193,22 @@ export const answerRoom = (log: (text: string) => void, token: string, playerId:
         return { status: 200, body: viewFor(room, id, now) }
     })
 
-export const answerStart = (log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
-    withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => startRoom(room, id, now, shuffle)))
+/*
+    F6b: the host sets up a match and launches it. The platform's words are drawn first (outside the room's lock: a
+    slow query never holds the room), leaving out the room's words already played; the engine refuses if they are
+    not enough.
+*/
+export const answerLaunch = (log: (text: string) => void, token: string, playerId: unknown, body: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
+    withPlayer(log, token, playerId, now, async id => {
+        const config = matchConfig(body)
+        const room = await readRoom(token)
+        if (!room) return noRoom()
+        const words = await drawPartyWords(drawnRounds(config), wordsPlayed(room))
+        return changeAndView(token, id, now, r => { launchMatch(r, id, config, words, now, shuffle) })
+    })
+
+export const answerCancelMatch = (log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
+    withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => cancelMatch(room, id, now)))
 
 // RF23: a valid guess of 5 letters (D19), kept as the dictionary writes it (the RAE link).
 export const answerPropose = (log: (text: string) => void, token: string, playerId: unknown, body: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
@@ -204,11 +218,8 @@ export const answerPropose = (log: (text: string) => void, token: string, player
         if (!word || word.length !== WORD_LENGTH) return fail(400, EApiError.BAD_REQUEST, `A word of ${WORD_LENGTH} letters`)
         const known = await getWord(word)
         if (!known) return fail(400, EApiError.BAD_REQUEST, `'${raw}' is not in the word list`)
-        return changeAndView(token, id, now, room => proposeWord(room, id, word, known.display, now))
+        return changeAndView(token, id, now, room => proposeWord(room, id, { word, display: known.display }, now))
     })
-
-export const answerOpen = (log: (text: string) => void, token: string, playerId: unknown, round: number, now: Date = new Date()): Promise<IReply<IRoomView>> =>
-    withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => openRound(room, id, round, now)))
 
 // A guess that is not a word does not use a try (RF4): answered with the room as it was.
 export const answerPartyGuess = (log: (text: string) => void, token: string, playerId: unknown, round: number, body: unknown, now: Date = new Date()): Promise<IReply<IPartyGuessReply>> =>
@@ -238,8 +249,8 @@ export const answerRemove = (log: (text: string) => void, token: string, playerI
         return changeAndView(token, id, now, room => removePlayer(room, id, seat, now))
     })
 
-export const answerCancel = (log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
-    withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => cancelByHost(room, id, now)))
+export const answerClose = (log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
+    withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => closeByHost(room, id, now)))
 
 // D25: whether the stream may be opened, and the first view it sends.
 export const streamStart = async (token: string, playerId: unknown, now: Date = new Date()): Promise<IRoomView | undefined> => {
@@ -269,7 +280,7 @@ export const tickRooms = async (now: Date = new Date()): Promise<number> => {
 
 export const sweepRooms = async (now: Date = new Date()): Promise<number> => {
     const settings = await currentSettings(now)
-    return deleteEndedBefore(new Date(now.getTime() - settings.partyRetentionDays * 86400_000))
+    return deleteClosedBefore(new Date(now.getTime() - settings.partyRetentionDays * 86400_000))
 }
 
 class RoomTicker {
@@ -290,7 +301,7 @@ class RoomTicker {
                     if (sweep) {
                         this.lastSweep = now.getTime()
                         const gone = await sweepRooms(now)
-                        if (gone) log(`[wordmaster] party: ${gone} finished rooms deleted (retention)`)
+                        if (gone) log(`[wordmaster] party: ${gone} closed rooms deleted (retention)`)
                     }
                 }
                 catch {
