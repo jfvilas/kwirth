@@ -508,5 +508,10 @@ días al 100 %, total 97 %).
   fuente, **solo intentos válidos** y **sin conjugaciones verbales** (usuario). `tools/wiktionary.mjs` sobre la
   extracción de kaikki.org (2026-12-11) → `Wiktionary.generated.ts`, 2 384 palabras que RLA-ES no tiene (17 KB);
   licencia CC BY-SA 4.0 en `assets/wiktionary/`. Consola: «Load Wiktionary» (`LOAD_WIKTIONARY`, validado).
+- **Sin conjugaciones verbales en ninguna fuente** (usuario, 2026-12-13: «no valen»). RLA-ES: fuera las clases de
+  sufijo verbales (conjugación R E I X, participio D, enclíticos À…ú; se quedan las que derivan sustantivos y
+  adjetivos: A B P Q T) y las entradas sueltas que Wiktionary solo conoce como forma verbal (darán, andan).
+  RLA-ES pasa a 3 010 soluciones y 1 726 intentos (antes 5 789); Wiktionary, 2 682. Dev: borradas 3 764 palabras
+  (ninguna solución ni del calendario); quedan 7 418.
 - **Comprobación DLE en 403**: Cloudflare bloquea al servidor; recomendado apagar «DLE check» en Settings. El
   sorteo sigue con las no comprobadas.
