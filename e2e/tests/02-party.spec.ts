@@ -223,6 +223,14 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
     await bea.reload()
     await expect(roomOf(bea)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
     await expect(bea.getByTestId('party-players')).toContainText('Bea e2e · you')
+    // the party screen lists the player's open rooms: back to this one from there
+    await bea.goto(`${publicUrl}#/party`)
+    const mine = bea.getByTestId(`party-my-room-${token}`)
+    await expect(mine).toContainText(code, { timeout: 15000 })
+    await expect(mine).toContainText('host Ana e2e · 3 players')
+    await bea.getByTestId(`party-my-room-open-${token}`).click()
+    await expect(roomOf(bea)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
+    await expect(bea.getByTestId('party-players')).toContainText('Bea e2e · you')
 })
 
 test('a match: set up and launched by the host; a platform round, the standings in the pause, a proposed round, the end', async () => {

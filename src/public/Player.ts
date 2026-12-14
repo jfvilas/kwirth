@@ -104,6 +104,11 @@ export const enterRoom = (token: string, playerId: string): void => {
     write(ROOM_KEY, token)
 }
 
+// Another of this browser's rooms becomes the one shown in #/room.
+export const selectRoom = (token: string): void => {
+    if (loadSeats()[token]) write(ROOM_KEY, token)
+}
+
 export const forgetRoom = (token: string): void => {
     const seats = loadSeats()
     delete seats[token]

@@ -4,7 +4,7 @@ import {
 } from '../common/WordmasterTypes'
 import { normalizeWord } from '../common/Engine'
 import { isError, partyCall, roomStream } from './Api'
-import { currentSeat, enterRoom, forgetRoom, loadName, saveName } from './Player'
+import { currentSeat, enterRoom, forgetRoom, loadName, loadSeats, saveName, selectRoom } from './Player'
 import {
     FLIP_MS, FLIP_STEP_MS, ICON_CLOSE, REJECTION_TEXT, button, el, emptyRow, eraseLetter, iconButton, paintBoardOf, paintKeyboardOf,
     rowComplete, shakeRow, toast, typeLetter
@@ -165,6 +165,50 @@ const enter = (reply: IRoomEntry | IApiErrorBody): void => {
     go('#/room')
 }
 
+/*
+    A card: the open rooms this browser has a seat in (created or joined), to go back to any of them. Each one is read
+    from the back; one that is gone, or that took the player out, is forgotten; a closed one is not listed. Hidden
+    while there is none.
+*/
+const myRooms = (): HTMLElement => {
+    const card = el('section', 'round-card my-rooms')
+    card.dataset.testid = 'party-my-rooms'
+    card.hidden = true
+    const list = el('ul', 'players')
+    card.append(el('h3', undefined, 'Your rooms'), list)
+    const seats = loadSeats()
+    const tokens = Object.keys(seats)
+    void Promise.all(tokens.map(token => partyCall<IRoomView>('GET', `/${token}`, undefined, seats[token]).catch(() => undefined))).then(replies => {
+        replies.forEach((reply, i) => {
+            if (!reply) return
+            if (failed(reply)) {
+                if (reply.error === EApiError.NOT_FOUND || reply.error === EApiError.FORBIDDEN) forgetRoom(tokens[i])
+                return
+            }
+            if (reply.status !== ERoomStatus.OPEN || reply.me.removed) return
+            const item = el('li')
+            item.dataset.testid = `party-my-room-${reply.token}`
+            const host = reply.players.find(p => p.host)
+            const players = reply.players.filter(p => !p.removed).length
+            const notes = [reply.me.host ? 'you host' : `host ${host?.name ?? ''}`, `${players} ${players === 1 ? 'player' : 'players'}`]
+            if (reply.match?.status === EMatchStatus.PLAYING) notes.push('playing')
+            const text = el('span', 'name')
+            text.appendChild(el('strong', undefined, reply.code ?? ''))
+            text.appendChild(el('span', 'hint', ` · ${notes.join(' · ')}`))
+            item.appendChild(text)
+            const open = button('primary small', 'OPEN', () => {
+                selectRoom(reply.token)
+                go('#/room')
+            })
+            open.dataset.testid = `party-my-room-open-${reply.token}`
+            item.appendChild(open)
+            list.appendChild(item)
+        })
+        card.hidden = list.children.length === 0
+    })
+    return card
+}
+
 export const renderParty = (frame: HTMLElement, frameHeader: THeader): void => {
     leaveParty()
     app = frame
@@ -186,8 +230,7 @@ export const renderParty = (frame: HTMLElement, frameHeader: THeader): void => {
         return value
     }
 
-    const back = currentSeat()
-    if (back) page.appendChild(button('primary', 'BACK TO YOUR ROOM', () => go('#/room')))
+    page.appendChild(myRooms())
 
     page.appendChild(el('h3', undefined, 'Join a room'))
     const code = textInput(roomInUrl() ?? '', 'Code or token', 'party-code', 40)

@@ -379,6 +379,7 @@ button {
 .results li.won { color: var(--correct-top); }
 
 .round-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius); background: rgba(0, 0, 0, 0.18); border: 1px solid var(--tile-border); }
+.round-card[hidden] { display: none; }
 .round-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .round-card .rae { margin: 0; font-family: var(--font); letter-spacing: 0.08em; }
 .countdown { font-family: var(--font); color: var(--present-top); font-variant-numeric: tabular-nums; }
