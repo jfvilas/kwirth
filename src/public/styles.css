@@ -172,6 +172,7 @@ button {
 
 .tile.filled { border-color: var(--absent-top); }
 .tile.active { border-color: var(--tile-active); }
+.tile.pickable { cursor: pointer; }
 
 .tile.correct, .tile.present, .tile.absent {
     border-color: transparent;
@@ -320,6 +321,7 @@ button {
 .token { font-family: monospace; font-size: 0.75rem; word-break: break-all; text-align: center; }
 
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--text-dim); }
+.field[hidden] { display: none; }
 .field input, .round-card input {
     padding: 12px 14px;
     border-radius: var(--radius);
@@ -331,11 +333,28 @@ button {
 }
 .field input:focus, .round-card input:focus { outline: none; border-color: var(--tile-active); }
 
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.mode { padding: 10px; border-radius: var(--radius); background: var(--key-used); border: 2px solid var(--tile-border); color: var(--text-dim); }
-.mode.selected { border-color: var(--correct-top); color: var(--text); }
-.mode-help { padding-left: 18px; }
-.numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.modes { display: flex; flex-direction: column; }
+.mode-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tile-border); }
+.mode-row:last-child { border-bottom: none; }
+.mode-row.off strong { color: var(--text-dim); }
+.mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mode-text .hint { font-size: 0.8rem; }
+.stepper { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.stepper-value { min-width: 2ch; text-align: center; font-family: var(--font); font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.step, .chip {
+    border-radius: var(--radius);
+    border: 2px solid var(--tile-border);
+    background: var(--key-used);
+    color: var(--text);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.step { width: 36px; height: 36px; font-size: 1.2rem; line-height: 1; }
+.step:disabled { opacity: 0.4; cursor: default; }
+.tries { display: flex; gap: 4px; flex-shrink: 0; }
+.chip { width: 32px; height: 36px; color: var(--text-dim); }
+.chip.selected { border-color: var(--correct-top); background: var(--correct-top); color: #ffffff; }.numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .numbers .field input { padding: 8px 10px; }
 .match-setup .primary, .invite .links { align-self: center; }
 .secondary.small { padding: 4px 12px; font-size: 0.8rem; }

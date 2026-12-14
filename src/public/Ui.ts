@@ -83,19 +83,59 @@ export interface IBoardGame {
 const tileClass = (hint: EHint | undefined, letter: string): string =>
     `tile${hint ? ` ${hint}` : letter ? ' filled' : ''}`
 
-// The 6×5 board; 'reveal' is the row that flips now.
-// 'attempts': the rows of the board (a party round may have fewer than the day's game).
-export const paintBoardOf = (board: HTMLElement, game: IBoardGame, typed: string, reveal?: number, attempts: number = MAX_ATTEMPTS): void => {
+/*
+    The row being typed: a letter or '' per tile, and the cursor, the tile the next letter goes to (WORD_LENGTH: none,
+    the row is full). The player may touch a tile of the row to move the cursor there and write that letter.
+*/
+export const emptyRow = (): string[] => new Array<string>(WORD_LENGTH).fill('')
+
+export const rowComplete = (row: string[]): boolean => row.every(letter => letter !== '')
+
+// The first empty tile after 'from', else the first one before it; WORD_LENGTH if the row is full.
+const nextEmpty = (row: string[], from: number): number => {
+    const after = row.findIndex((letter, i) => i > from && letter === '')
+    if (after >= 0) return after
+    const before = row.findIndex(letter => letter === '')
+    return before >= 0 ? before : WORD_LENGTH
+}
+
+// A letter at the cursor; the new cursor. A full row (no cursor) takes none.
+export const typeLetter = (row: string[], cursor: number, letter: string): number => {
+    if (cursor < 0 || cursor >= WORD_LENGTH) return cursor
+    row[cursor] = letter
+    return nextEmpty(row, cursor)
+}
+
+// Delete: the cursor's letter, or else the one at its left, where the cursor goes; the new cursor.
+export const eraseLetter = (row: string[], cursor: number): number => {
+    if (cursor < WORD_LENGTH && row[cursor]) {
+        row[cursor] = ''
+        return cursor
+    }
+    if (cursor <= 0) return cursor
+    row[cursor - 1] = ''
+    return cursor - 1
+}
+
+/*
+    The 6×5 board; 'reveal' is the row that flips now. 'attempts': the rows of the board (a party round may have fewer
+    than the day's game). 'typed' and 'cursor': the row being typed (above); 'pick': a tile of it touched.
+*/
+export const paintBoardOf = (board: HTMLElement, game: IBoardGame, typed: string[], reveal?: number, attempts: number = MAX_ATTEMPTS, cursor = -1, pick?: (tile: number) => void): void => {
     const rows: HTMLElement[] = []
     for (let r = 0; r < attempts; r++) {
         const row = el('div', 'row')
         const done = r < game.guesses.length
         const current = r === game.guesses.length && !game.over
-        const letters = Array.from(done ? game.guesses[r] : current ? typed : '')
+        const letters = done ? Array.from(game.guesses[r]) : current ? typed : []
         for (let i = 0; i < WORD_LENGTH; i++) {
             const letter = letters[i] ?? ''
             const tile = el('div', tileClass(done ? game.hints[r][i] : undefined, letter), letter)
-            if (current && i === letters.length) tile.classList.add('active')
+            if (current && i === cursor) tile.classList.add('active')
+            if (current && pick) {
+                tile.classList.add('pickable')
+                tile.addEventListener('click', () => pick(i))
+            }
             if (r === reveal) {
                 tile.classList.add('reveal')
                 tile.style.animationDelay = `${i * FLIP_STEP_MS}ms`

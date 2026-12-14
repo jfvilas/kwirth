@@ -5,12 +5,16 @@ import {
 import { normalizeWord } from '../common/Engine'
 import { isError, partyCall, roomStream } from './Api'
 import { currentSeat, enterRoom, forgetRoom, loadName, saveName } from './Player'
-import { FLIP_MS, FLIP_STEP_MS, ICON_CLOSE, REJECTION_TEXT, button, el, iconButton, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
+import {
+    FLIP_MS, FLIP_STEP_MS, ICON_CLOSE, REJECTION_TEXT, button, el, emptyRow, eraseLetter, iconButton, paintBoardOf, paintKeyboardOf,
+    rowComplete, shakeRow, toast, typeLetter
+} from './Ui'
 
 /*
     F6 — the party rooms in the SPA (PRD §11, F6b). Two screens: #/party (create a room, or join one with its code
     or token; ?room=<token> fills it) and #/room (the room, live by server-sent events, D25). In the room its host
-    sets up a match (its modes and rounds) and launches it; between rounds everybody sees the standings for a pause,
+    sets up a match (the rounds of each mode, in blocks) and launches it; it is played to the end with nothing else
+    to set up; between rounds everybody sees the standings for a pause,
     then the next round starts by itself; at the end, the final standings, and the host may launch another.
     🔴 D26: the page never knows a round's word before the back sends it (to its proposer, or once finished).
 */
@@ -27,7 +31,7 @@ const MODE_HELP: Record<EPartyMode, string> = {
     [EPartyMode.BASE]: 'Everybody who gets it in time scores the same.',
     [EPartyMode.FEWEST]: 'Fewer tries, more points.',
     [EPartyMode.FASTEST]: 'Sooner, more points: only the time counts.',
-    [EPartyMode.SHRINKING]: 'Fewer tries, more points; 6 tries the first time, then 5, 4, 3 and 2.',
+    [EPartyMode.SHRINKING]: 'Fewer tries, more points; mark the tries of each round, played from more to fewer.',
     [EPartyMode.PROPOSED]: 'In turns, a player writes the word for the others; fewer tries, more points.'
 }
 
@@ -40,7 +44,9 @@ const STATE_LABEL: Record<EPlayState, string> = {
 }
 
 const DEFAULT_ROUNDS = 5
-const MAX_ROUNDS = 50
+const MAX_ROUNDS = 50                       // in all, as the back (RoomEngine)
+const SHRINKING_TRIES = [6, 5, 4, 3, 2]     // as the back (RoomEngine)
+const MODES = Object.values(EPartyMode)
 
 // The SPA's frame: its own header (back to the landing) is main.ts's.
 type THeader = (title: string) => HTMLElement
@@ -54,7 +60,8 @@ let room: IRoomView | undefined
 let skew = 0                                // the server's clock minus this one
 let stream: EventSource | undefined
 let clock: ReturnType<typeof setInterval> | undefined
-let typed = ''
+let typed = emptyRow()
+let cursor = 0
 let busy = false
 let active = false
 let draft: { round: number, word: string } | undefined     // the word being proposed, not sent yet
@@ -82,7 +89,7 @@ export const leaveParty = (): void => {
     stream = undefined
     if (clock) clearInterval(clock)
     clock = undefined
-    typed = ''
+    clearRow()
     draft = undefined
     setup = undefined
     busy = false
@@ -180,7 +187,7 @@ export const renderParty = (frame: HTMLElement, frameHeader: THeader): void => {
     }
 
     const back = currentSeat()
-    if (back) page.appendChild(button('secondary', 'Back to your room', () => go('#/room')))
+    if (back) page.appendChild(button('primary', 'BACK TO YOUR ROOM', () => go('#/room')))
 
     page.appendChild(el('h3', undefined, 'Join a room'))
     const code = textInput(roomInUrl() ?? '', 'Code or token', 'party-code', 40)
@@ -350,59 +357,117 @@ const playersList = (view: IRoomView): HTMLElement[] => {
     return [el('h3', undefined, `Players (${inRoom.length})`), list]
 }
 
+const emptyRounds = (): Record<EPartyMode, number> => {
+    const rounds = {} as Record<EPartyMode, number>
+    for (const m of MODES) rounds[m] = 0
+    return rounds
+}
+
 const setupOf = (view: IRoomView): IMatchConfig => {
-    if (!setup) setup = view.lastConfig ? { ...view.lastConfig, modes: [...view.lastConfig.modes] } : { modes: [EPartyMode.BASE], rounds: DEFAULT_ROUNDS }
+    if (!setup) {
+        setup = view.lastConfig
+            ? { ...view.lastConfig, rounds: { ...view.lastConfig.rounds }, shrinking: [...view.lastConfig.shrinking] }
+            : { rounds: { ...emptyRounds(), [EPartyMode.BASE]: DEFAULT_ROUNDS }, shrinking: [] }
+    }
     return setup
 }
 
-// F6b: the host sets up the next match (as the last one, to begin with) and launches it.
+// The rounds of a set-up, in all.
+const totalOf = (config: IMatchConfig): number => MODES.reduce((sum, m) => sum + (m === EPartyMode.SHRINKING ? config.shrinking.length : config.rounds[m]), 0)
+
+// A mode's rounds: − n +, from 0 to what is left of MAX_ROUNDS.
+// 'enabled' false: the mode cannot be played now (Your word, alone): 0 rounds, and no buttons.
+const stepper = (config: IMatchConfig, mode: EPartyMode, changed: () => void, enabled = true): HTMLElement => {
+    if (!enabled) config.rounds[mode] = 0
+    const box = el('div', 'stepper')
+    const value = el('span', 'stepper-value', String(config.rounds[mode]))
+    value.dataset.testid = `party-rounds-${mode}`
+    const set = (n: number): void => {
+        config.rounds[mode] = n
+        value.textContent = String(n)
+        less.disabled = n <= 0
+        changed()
+    }
+    const less = button('step', '−', () => { if (config.rounds[mode] > 0) set(config.rounds[mode] - 1) }, `Fewer ${MODE_LABEL[mode]} rounds`)
+    const more = button('step', '+', () => {
+        if (totalOf(config) >= MAX_ROUNDS) toast(`${MAX_ROUNDS} rounds at most`)
+        else set(config.rounds[mode] + 1)
+    }, `More ${MODE_LABEL[mode]} rounds`)
+    less.disabled = !enabled || config.rounds[mode] <= 0
+    more.disabled = !enabled
+    less.dataset.testid = `party-rounds-${mode}-less`
+    more.dataset.testid = `party-rounds-${mode}-more`
+    box.append(less, value, more)
+    return box
+}
+
+// SHRINKING's rounds: the tries of each, the ones the host marks; played from more to fewer.
+const shrinkingTries = (config: IMatchConfig, changed: () => void): HTMLElement => {
+    const box = el('div', 'tries')
+    for (const t of SHRINKING_TRIES) {
+        const chip = button('chip', String(t), () => {
+            const on = !config.shrinking.includes(t)
+            if (on && totalOf(config) >= MAX_ROUNDS) {
+                toast(`${MAX_ROUNDS} rounds at most`)
+                return
+            }
+            config.shrinking = SHRINKING_TRIES.filter(x => x === t ? on : config.shrinking.includes(x))
+            chip.classList.toggle('selected', on)
+            chip.setAttribute('aria-pressed', String(on))
+            changed()
+        }, `A round with ${t} tries`)
+        chip.classList.toggle('selected', config.shrinking.includes(t))
+        chip.setAttribute('aria-pressed', String(config.shrinking.includes(t)))
+        chip.dataset.testid = `party-shrinking-${t}`
+        box.appendChild(chip)
+    }
+    return box
+}
+
+/*
+    F6b: the host sets up the next match (as the last one, to begin with) and launches it: the rounds of each mode,
+    in blocks in the table's order, are played to the end, with nothing else to set up.
+*/
 const matchSetup = (view: IRoomView): HTMLElement => {
     const config = setupOf(view)
     const box = el('section', 'round-card match-setup')
     box.dataset.testid = 'party-setup'
-    box.appendChild(el('h3', undefined, view.match ? 'Next match' : 'Set up a match'))
-    box.appendChild(el('p', 'hint', 'The rounds go through the modes you choose, in turn.'))
-    const modes = el('div', 'modes')
-    const help = el('ul', 'hint mode-help')
-    const paintHelp = (): void => {
-        help.replaceChildren(...config.modes.map(m => el('li', undefined, `${MODE_LABEL[m]}: ${MODE_HELP[m]}`)))
-    }
-    for (const m of Object.values(EPartyMode)) {
-        const option = button(`mode${config.modes.includes(m) ? ' selected' : ''}`, MODE_LABEL[m], () => {
-            config.modes = config.modes.includes(m) ? config.modes.filter(x => x !== m) : Object.values(EPartyMode).filter(x => x === m || config.modes.includes(x))
-            option.classList.toggle('selected', config.modes.includes(m))
-            option.setAttribute('aria-pressed', String(config.modes.includes(m)))
-            paintHelp()
-        })
-        option.setAttribute('aria-pressed', String(config.modes.includes(m)))
-        option.dataset.testid = `party-mode-${m}`
-        modes.appendChild(option)
-    }
-    paintHelp()
-    box.appendChild(modes)
-    box.appendChild(help)
-    const numbers = el('div', 'numbers')
-    numbers.appendChild(field('Rounds', numberInput(config.rounds, 1, MAX_ROUNDS, 'party-rounds', n => { config.rounds = n ?? 0 })))
-    numbers.appendChild(field('Seconds a round', numberInput(config.playSeconds ?? 180, 30, 3600, 'party-play-seconds', n => { config.playSeconds = n })))
-    numbers.appendChild(field('Seconds to propose', numberInput(config.proposeSeconds ?? 60, 15, 3600, 'party-propose-seconds', n => { config.proposeSeconds = n })))
-    numbers.appendChild(field('Pause between rounds', numberInput(config.pauseSeconds ?? 10, 3, 120, 'party-pause-seconds', n => { config.pauseSeconds = n })))
-    box.appendChild(numbers)
+    box.appendChild(el('h3', undefined, view.match ? 'Next match' : 'Set up the match'))
+    box.appendChild(el('p', 'hint', 'Choose the rounds of each mode. They are played in this order, from the first to the last, once you launch the match.'))
+    const proposeField = field('Seconds to propose', numberInput(config.proposeSeconds ?? 60, 15, 3600, 'party-propose-seconds', n => { config.proposeSeconds = n }))
+    // the time to propose, only with Your word rounds
+    const changed = (): void => { proposeField.hidden = config.rounds[EPartyMode.PROPOSED] === 0 }
+    // the host may play alone; Your word needs somebody else to guess the word
     const players = view.players.filter(p => !p.removed).length
+    const modes = el('div', 'modes')
+    for (const m of MODES) {
+        const alone = m === EPartyMode.PROPOSED && players < 2
+        const row = el('div', `mode-row${alone ? ' off' : ''}`)
+        row.dataset.testid = `party-mode-${m}`
+        const text = el('div', 'mode-text')
+        text.appendChild(el('strong', undefined, MODE_LABEL[m]))
+        text.appendChild(el('span', 'hint', alone ? 'With two players at least.' : MODE_HELP[m]))
+        row.appendChild(text)
+        row.appendChild(m === EPartyMode.SHRINKING ? shrinkingTries(config, changed) : stepper(config, m, changed, !alone))
+        modes.appendChild(row)
+    }
+    box.appendChild(modes)
+    const numbers = el('div', 'numbers')
+    numbers.appendChild(field('Seconds a round', numberInput(config.playSeconds ?? 180, 30, 3600, 'party-play-seconds', n => { config.playSeconds = n })))
+    numbers.appendChild(field('Pause between rounds', numberInput(config.pauseSeconds ?? 10, 3, 120, 'party-pause-seconds', n => { config.pauseSeconds = n })))
+    numbers.appendChild(proposeField)
+    box.appendChild(numbers)
+    changed()
     const launch = button('primary', 'LAUNCH', () => {
-        if (!config.modes.length) {
-            toast('Choose one mode at least')
-            return
-        }
-        if (!Number.isInteger(config.rounds) || config.rounds < 1 || config.rounds > MAX_ROUNDS) {
-            toast(`From 1 to ${MAX_ROUNDS} rounds`)
+        if (!totalOf(config)) {
+            toast('Choose one round at least')
             return
         }
         void act('/matches', config)
     })
-    launch.disabled = players < 2
     launch.dataset.testid = 'party-launch'
     box.appendChild(launch)
-    box.appendChild(el('p', 'hint', players < 2 ? 'Waiting for somebody to join…' : `It is played by the ${players} players in the room now.`))
+    box.appendChild(el('p', 'hint', players < 2 ? 'Nobody else is in the room yet: you can play alone, or wait for them.' : `It is played by the ${players} players in the room now.`))
     return box
 }
 
@@ -509,21 +574,42 @@ const gameOf = (round: IRoundView) => round.mine ?? { guesses: [], hints: [], ov
 
 const paintGame = (round: IRoundView, reveal?: number): void => {
     const game = gameOf(round)
-    paintBoardOf(board, game, typed, reveal, round.maxAttempts)
+    paintBoardOf(board, game, typed, reveal, round.maxAttempts, cursor, pickTile)
     paintKeyboardOf(keyboard, game, { letter: addLetter, enter: () => void submit(), remove: removeLetter })
+}
+
+const clearRow = (): void => {
+    typed = emptyRow()
+    cursor = 0
+}
+
+// A tile of the row being typed, touched: the next letter goes there.
+const pickTile = (tile: number): void => {
+    const round = room ? playingRound(room) : undefined
+    if (!round || busy) return
+    cursor = tile
+    paintGame(round)
 }
 
 const addLetter = (letter: string): void => {
     const round = room ? playingRound(room) : undefined
-    if (!round || busy || Array.from(typed).length >= WORD_LENGTH) return
-    typed += letter
+    if (!round || busy || cursor >= WORD_LENGTH) return
+    cursor = typeLetter(typed, cursor, letter)
     paintGame(round)
 }
 
 const removeLetter = (): void => {
     const round = room ? playingRound(room) : undefined
-    if (!round || busy || !typed) return
-    typed = Array.from(typed).slice(0, -1).join('')
+    if (!round || busy) return
+    cursor = eraseLetter(typed, cursor)
+    paintGame(round)
+}
+
+// The physical keyboard's arrows move the cursor along the row.
+const moveCursor = (step: number): void => {
+    const round = room ? playingRound(room) : undefined
+    if (!round || busy) return
+    cursor = Math.min(WORD_LENGTH - 1, Math.max(0, cursor + step))
     paintGame(round)
 }
 
@@ -531,14 +617,14 @@ const submit = async (): Promise<void> => {
     const round = room ? playingRound(room) : undefined
     if (!round || !seat || busy) return
     const row = gameOf(round).guesses.length
-    if (Array.from(typed).length < WORD_LENGTH) {
+    if (!rowComplete(typed)) {
         toast('Not enough letters')
         shakeRow(board, row)
         return
     }
     busy = true
     try {
-        const reply = await partyCall<IPartyGuessReply>('POST', `/${seat.token}/rounds/${round.number}/guess`, { guess: typed }, seat.playerId)
+        const reply = await partyCall<IPartyGuessReply>('POST', `/${seat.token}/rounds/${round.number}/guess`, { guess: typed.join('') }, seat.playerId)
         if (failed(reply)) {
             toast(reply.message, 3000)
             return
@@ -548,12 +634,12 @@ const submit = async (): Promise<void> => {
             shakeRow(board, row)
             return
         }
-        typed = ''
+        clearRow()
         const after = reply.room.match?.rounds.find(r => r.number === round.number)
         if (after?.mine?.over) {
             if (after.mine.won) toast('Well done!')
             // the row turns, then the round's card says the word: what the stream says meanwhile waits for it
-            paintBoardOf(board, gameOf(after), '', row, after.maxAttempts)
+            paintBoardOf(board, gameOf(after), typed, row, after.maxAttempts)
             const ms = FLIP_STEP_MS * (WORD_LENGTH - 1) + FLIP_MS + 600
             heldUntil = Date.now() + ms
             held = reply.room
@@ -578,7 +664,10 @@ const playing = (view: IRoomView, match: IMatchView, reveal?: number): HTMLEleme
     const parts: HTMLElement[] = []
     const done = match.rounds.filter(r => r.status === ERoundStatus.CLOSED || r.status === ERoundStatus.SKIPPED)
     const top = el('div', 'room-top')
-    top.appendChild(el('span', 'hint', `Match ${match.number} · ${done.length}/${match.rounds.length} rounds played`))
+    const now = match.rounds.find(r => r.status === ERoundStatus.PROPOSING || r.status === ERoundStatus.PLAYING)
+    const progress = el('span', 'hint', now ? `Round ${now.number} of ${match.rounds.length} · ${MODE_LABEL[now.mode]}` : `${done.length} of ${match.rounds.length} rounds played`)
+    progress.dataset.testid = 'party-progress'
+    top.appendChild(progress)
     if (view.me.host) top.appendChild(button('secondary small', 'Stop', () => confirmThen('Stop the match for everybody? What was played keeps its points.', () => void act('/matches/current/cancel'))))
     parts.push(top)
     if (view.me.removed) parts.push(el('p', 'error', 'The host took you out of this room.'))
@@ -599,7 +688,8 @@ const playing = (view: IRoomView, match: IMatchView, reveal?: number): HTMLEleme
         const pause = el('section', 'round-card pause')
         pause.dataset.testid = 'party-pause'
         const head = el('div', 'round-head')
-        head.appendChild(el('strong', undefined, `After round ${last?.number ?? 0}: the next starts in`))
+        const next = match.rounds.find(r => r.status === ERoundStatus.WAITING)
+        head.appendChild(el('strong', undefined, next ? `Next: ${roundTitle(next)}, in` : 'The next round starts in'))
         head.appendChild(countdown(match.nextRoundAt))
         pause.appendChild(head)
         parts.push(pause)
@@ -657,7 +747,7 @@ const update = (view: IRoomView, reveal?: number): void => {
     const matchBefore = room?.match?.number
     room = view
     skew = Date.parse(view.now) - Date.now()
-    if (playingRound(view)?.number !== before || view.match?.number !== matchBefore) typed = ''
+    if (playingRound(view)?.number !== before || view.match?.number !== matchBefore) clearRow()
     // a new match launched: the next set-up starts again from it
     if (view.match?.number !== matchBefore && view.match?.status === EMatchStatus.PLAYING) setup = undefined
     // closed: nothing else will come
@@ -757,6 +847,11 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
         case 'Backspace':
             e.preventDefault()
             removeLetter()
+            return
+        case 'ArrowLeft':
+        case 'ArrowRight':
+            e.preventDefault()
+            moveCursor(e.key === 'ArrowLeft' ? -1 : 1)
             return
     }
     if (e.key.length !== 1) return

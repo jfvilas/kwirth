@@ -3,7 +3,10 @@ import { normalizeWord } from '../common/Engine'
 import { getToday, isError, postGuess } from './Api'
 import { loadGame, loadStats, saveGame, saveStats, shareText, withFinishedGame } from './Player'
 import { ESpaScreen, IPlayerStats, IStoredGame } from './Types'
-import { FLIP_MS, FLIP_STEP_MS, ICON_BACK, ICON_HELP, ICON_STATS, REJECTION_TEXT, button, el, iconButton, paintBoardOf, paintKeyboardOf, shakeRow, toast } from './Ui'
+import {
+    FLIP_MS, FLIP_STEP_MS, ICON_BACK, ICON_HELP, ICON_STATS, REJECTION_TEXT, button, el, emptyRow, eraseLetter, iconButton, paintBoardOf,
+    paintKeyboardOf, rowComplete, shakeRow, toast, typeLetter
+} from './Ui'
 import { leaveParty, renderParty, renderRoom, resyncRoom, roomInUrl } from './Party'
 
 /*
@@ -159,14 +162,27 @@ const renderStats = (): void => {
     opened, so that a timer of a screen already left does nothing.
 */
 let game: IStoredGame | undefined
-let typed = ''
+let typed = emptyRow()
+let cursor = 0
 let busy = false
 let round = 0
 const board = el('div', 'board')
 const keyboard = el('div', 'keyboard')
 
 const paintBoard = (reveal?: number): void => {
-    if (game) paintBoardOf(board, game, typed, reveal)
+    if (game) paintBoardOf(board, game, typed, reveal, MAX_ATTEMPTS, cursor, pickTile)
+}
+
+// A tile of the row being typed, touched: the next letter goes there.
+const pickTile = (tile: number): void => {
+    if (!game || busy || game.over) return
+    cursor = tile
+    paintBoard()
+}
+
+const clearRow = (): void => {
+    typed = emptyRow()
+    cursor = 0
 }
 
 const paintKeyboard = (): void => {
@@ -178,14 +194,21 @@ const shakeCurrentRow = (): void => {
 }
 
 const addLetter = (letter: string): void => {
-    if (!game || busy || game.over || Array.from(typed).length >= WORD_LENGTH) return
-    typed += letter
+    if (!game || busy || game.over || cursor >= WORD_LENGTH) return
+    cursor = typeLetter(typed, cursor, letter)
     paintBoard()
 }
 
 const removeLetter = (): void => {
-    if (!game || busy || game.over || !typed) return
-    typed = Array.from(typed).slice(0, -1).join('')
+    if (!game || busy || game.over) return
+    cursor = eraseLetter(typed, cursor)
+    paintBoard()
+}
+
+// The physical keyboard's arrows move the cursor along the row.
+const moveCursor = (step: number): void => {
+    if (!game || busy || game.over) return
+    cursor = Math.min(WORD_LENGTH - 1, Math.max(0, cursor + step))
     paintBoard()
 }
 
@@ -233,15 +256,16 @@ const endSheet = (finished: IStoredGame): void => {
 const submit = async (): Promise<void> => {
     const playing = game
     if (!playing || busy || playing.over) return
-    if (Array.from(typed).length < WORD_LENGTH) {
+    if (!rowComplete(typed)) {
         toast('Not enough letters')
         shakeCurrentRow()
         return
     }
+    const word = typed.join('')
     const myRound = round
     busy = true
     try {
-        const reply = await postGuess({ date: playing.date, guesses: [...playing.guesses, typed] })
+        const reply = await postGuess({ date: playing.date, guesses: [...playing.guesses, word] })
         if (myRound !== round) return
         if (isError(reply)) {
             if (reply.error === EApiError.DAY_OVER) {
@@ -259,9 +283,9 @@ const submit = async (): Promise<void> => {
             return
         }
         const row = playing.guesses.length
-        playing.guesses.push(typed)
+        playing.guesses.push(word)
         playing.hints.push(reply.hints ?? [])
-        typed = ''
+        clearRow()
         if (reply.over) {
             playing.over = true
             playing.won = reply.won
@@ -290,7 +314,7 @@ const submit = async (): Promise<void> => {
 const renderGame = async (): Promise<void> => {
     const myRound = ++round
     game = undefined
-    typed = ''
+    clearRow()
     busy = false
     const shell = el('section', 'game')
     app.replaceChildren(header(TITLE), shell)
@@ -328,6 +352,11 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
         case 'Backspace':
             e.preventDefault()
             removeLetter()
+            return
+        case 'ArrowLeft':
+        case 'ArrowRight':
+            e.preventDefault()
+            moveCursor(e.key === 'ArrowLeft' ? -1 : 1)
             return
     }
     if (e.key.length !== 1) return
