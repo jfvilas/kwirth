@@ -1,17 +1,17 @@
 import { IInstanceMessage } from '@kwirthmagnify/kwirth-common'
 import {
-    EWordmasterCommand, EWordmasterMessageSubtype, ICalendarDay, IDailyStats, IImportResult, IWordmasterRequest,
+    EWordFilter, EWordmasterCommand, EWordmasterMessageSubtype, ICalendarDay, IDailyStats, IImportResult, IWordmasterRequest,
     IWordmasterResponse, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORD_LENGTH
 } from '../common/WordmasterTypes'
 import { normalizeWord } from '../common/Engine'
 import { addDays, daysBetween, gameNumber, isValidDate, todayIn } from '../common/Days'
 import { settingsProblem } from '../common/Settings'
 import { ensureSchemaOnce } from './db/Schema'
-import { countWords, deleteWord, exportWords, getWord, listWords, setSolution, upsertWords } from './db/WordRepository'
+import { countWords, deleteWord, exportWords, getWord, listWords, setSolution, setSolutions, upsertWords } from './db/WordRepository'
 import { listRooms, withRoom } from './db/RoomRepository'
 import { RoomError, closeRoom } from './party/RoomEngine'
 import { publish } from './party/Rooms'
-import { RLA_ES_GUESSES, RLA_ES_SOLUTIONS } from './dictionary/RlaEs.generated'
+import { RLA_ES_CANDIDATES, RLA_ES_GUESSES } from './dictionary/RlaEs.generated'
 import { WIKTIONARY_GUESSES } from './dictionary/Wiktionary.generated'
 import { dayOfWord, listDays, pinDay } from './db/CalendarRepository'
 import { listStats } from './db/StatsRepository'
@@ -32,6 +32,13 @@ const MAX_IMPORT_LINES = 200_000
 const MAX_ROOMS_LISTED = 500
 
 const refuse = (text: string): never => { throw new Error(text) }
+
+// LIST_WORDS, EXPORT_WORDS: every word when the request names no filter; a filter that is none is refused.
+const filterOf = (filter: EWordFilter | undefined): EWordFilter => {
+    if (filter === undefined) return EWordFilter.ALL
+    if (!Object.values(EWordFilter).includes(filter)) refuse(`'${String(filter)}' is not a filter of the words`)
+    return filter
+}
 
 const requireAdmin = (canAdmin: boolean, what: string): void => {
     if (!canAdmin) refuse(`You are not allowed to ${what} (scope 'wordmaster$admin' needed)`)
@@ -59,7 +66,7 @@ export const parseWordList = (text: string, asSolutions: boolean): [IWordmasterW
             rejected.push(line)
             continue
         }
-        if (!words.has(word)) words.set(word, { word, display: line.toLowerCase().normalize('NFC'), isSolution: asSolutions })
+        if (!words.has(word)) words.set(word, { word, display: line.toLowerCase().normalize('NFC'), isSolution: asSolutions, manualSolution: false })
     }
     return [[...words.values()], { received: lines.length, imported: 0, rejected }]
 }
@@ -80,6 +87,61 @@ const everyDay = (from: string, to: string, stored: IDailyStats[]): IDailyStats[
 // What a command answers is the response without the envelope the channel adds.
 type TCommandAnswer = Omit<IWordmasterResponse, keyof IInstanceMessage | 'msgtype'>
 
+// The bundled candidates to a solution, as written, split by the setting's frequency: [solutions, the rest].
+const bundledCandidates = (minZipf: number): [string, string] => {
+    const lines = RLA_ES_CANDIDATES.split('\n').map(line => line.split(' '))
+    const atLeast = (line: string[]): boolean => Number(line[1]) >= minZipf
+    return [lines.filter(atLeast).map(line => line[0]).join('\n'), lines.filter(line => !atLeast(line)).map(line => line[0]).join('\n')]
+}
+
+/*
+    The bundled RLA-ES lists: the candidates as common as the setting say are solutions, the other candidates and
+    the rest of the words valid guesses. The solutions first, so that a word in both stays a solution (upsertWords
+    never demotes). Nothing is deleted, and no mark is taken away: a reload (a new version's lists) only adds and
+    updates. To apply the frequency both ways, regenerateSolutions.
+*/
+export const loadRlaEs = async (minZipf: number): Promise<IImportResult> => {
+    const [common, rare] = bundledCandidates(minZipf)
+    const [solutions, solutionsResult] = parseWordList(common, true)
+    const [guesses, guessesResult] = parseWordList(`${rare}\n${RLA_ES_GUESSES}`, false)
+    return {
+        received: solutionsResult.received + guessesResult.received,
+        imported: (await upsertWords(solutions)) + (await upsertWords(guesses)),
+        rejected: [...solutionsResult.rejected, ...guessesResult.rejected]
+    }
+}
+
+/*
+    The setting's frequency, applied both ways to the bundled candidates: the ones as common are solutions, the
+    rest not. A mark set by hand stays as it is, either way (manual_solution). A missing bundled word comes in first
+    (loadRlaEs). The words that are no candidate — the guesses, Wiktionary's, an import's — keep their marks; the
+    calendar is not touched.
+*/
+export const regenerateSolutions = async (minZipf: number): Promise<void> => {
+    await loadRlaEs(minZipf)
+    const [common, rare] = bundledCandidates(minZipf)
+    const words = (text: string): string[] => parseWordList(text, false)[0].map(w => w.word)
+    await setSolutions(words(common), true)
+    await setSolutions(words(rare), false)
+}
+
+// The bundled Wiktionary list: valid guesses only; a word already a solution stays one, none becomes one.
+export const loadWiktionary = async (): Promise<IImportResult> => {
+    const [guesses, result] = parseWordList(WIKTIONARY_GUESSES, false)
+    result.imported = await upsertWords(guesses)
+    return result
+}
+
+// At start: an empty dictionary (a new installation) gets both bundled lists, so that the game has words without
+// anybody opening the console. A dictionary with words is left as it is. Whether it loaded them.
+export const seedDictionary = async (): Promise<boolean> => {
+    await ensureSchemaOnce()
+    if ((await countWords()).words > 0) return false
+    await loadRlaEs((await getSettings()).solutionMinZipf)
+    await loadWiktionary()
+    return true
+}
+
 export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean, user: string, now: Date = new Date()): Promise<TCommandAnswer> => {
     await ensureSchemaOnce()
     const settings = await getSettings(now)
@@ -95,7 +157,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             const search = request.search?.trim() ? (normalizeWord(request.search) ?? request.search.trim().toUpperCase()) : ''
             const offset = Math.max(0, Math.floor(request.offset ?? 0))
             const limit = Math.min(MAX_PAGE, Math.max(1, Math.floor(request.limit ?? DEFAULT_PAGE)))
-            const page = await listWords(search, offset, limit, request.solutionsOnly === true)
+            const page = await listWords(search, offset, limit, filterOf(request.filter))
             return { subtype: EWordmasterMessageSubtype.WORDS, canAdmin, words: page.words, total: page.total }
         }
 
@@ -124,7 +186,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
         }
 
         case EWordmasterCommand.EXPORT_WORDS:
-            return { subtype: EWordmasterMessageSubtype.EXPORT, canAdmin, exportText: await exportWords(request.solutionsOnly === true) }
+            return { subtype: EWordmasterMessageSubtype.EXPORT, canAdmin, exportText: await exportWords(filterOf(request.filter)) }
 
         case EWordmasterCommand.GET_CALENDAR: {
             const days = await listDays(addDays(today, -CALENDAR_DAYS), addDays(today, CALENDAR_DAYS))
@@ -154,7 +216,9 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             if (!isValidDate(from) || !isValidDate(to)) refuse('The range needs two dates (YYYY-MM-DD)')
             if (from > to) refuse('The range starts after it ends')
             if (daysBetween(from, to) >= MAX_STATS_DAYS) refuse(`The range may span ${MAX_STATS_DAYS} days at most`)
-            return { subtype: EWordmasterMessageSubtype.STATS, canAdmin, stats: everyDay(from, to, await listStats(from, to)) }
+            const words = new Map((await listDays(from, to)).map(d => [d.date, d.display]))
+            const stats = everyDay(from, to, await listStats(from, to)).map(s => words.has(s.date) ? { ...s, word: words.get(s.date) } : s)
+            return { subtype: EWordmasterMessageSubtype.STATS, canAdmin, stats }
         }
 
         case EWordmasterCommand.GET_SETTINGS:
@@ -172,26 +236,18 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             return { subtype: EWordmasterMessageSubtype.SETTINGS, canAdmin, settings: incoming }
         }
 
-        case EWordmasterCommand.LOAD_RLA_ES: {
+        case EWordmasterCommand.LOAD_RLA_ES:
             requireAdmin(canAdmin, 'import words')
-            // D17: the solutions first, so that a word in both lists stays a solution (upsertWords never demotes).
-            const [solutions, solutionsResult] = parseWordList(RLA_ES_SOLUTIONS, true)
-            const [guesses, guessesResult] = parseWordList(RLA_ES_GUESSES, false)
-            const result: IImportResult = {
-                received: solutionsResult.received + guessesResult.received,
-                imported: (await upsertWords(solutions)) + (await upsertWords(guesses)),
-                rejected: [...solutionsResult.rejected, ...guessesResult.rejected]
-            }
-            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords() }
-        }
+            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: await loadRlaEs(settings.solutionMinZipf), counts: await countWords() }
 
-        case EWordmasterCommand.LOAD_WIKTIONARY: {
+        case EWordmasterCommand.LOAD_WIKTIONARY:
             requireAdmin(canAdmin, 'import words')
-            // Valid guesses only: a word already a solution stays one (upsertWords never demotes), none becomes one.
-            const [guesses, result] = parseWordList(WIKTIONARY_GUESSES, false)
-            result.imported = await upsertWords(guesses)
-            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords() }
-        }
+            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: await loadWiktionary(), counts: await countWords() }
+
+        case EWordmasterCommand.REGENERATE_SOLUTIONS:
+            requireAdmin(canAdmin, 'change the solutions')
+            await regenerateSolutions(settings.solutionMinZipf)
+            return overview()
 
         case EWordmasterCommand.LIST_ROOMS:
             return { subtype: EWordmasterMessageSubtype.ROOMS, canAdmin, rooms: await listRooms(MAX_ROOMS_LISTED) }

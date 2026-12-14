@@ -26,7 +26,10 @@ let base = ''
 
 before(async () => {
     await ensureSchemaOnce()
-    await upsertWords([{ word: 'DUQUE', display: 'duque', isSolution: true }, { word: 'ROPAS', display: 'ropas', isSolution: false }])
+    await upsertWords([
+        { word: 'DUQUE', display: 'duque', isSolution: true, manualSolution: false },
+        { word: 'ROPAS', display: 'ropas', isSolution: false, manualSolution: false }
+    ])
     const settings = await getSettings()
     await pinDay(todayIn(settings.timeZone), 'DUQUE')
     const app = express()
