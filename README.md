@@ -8,6 +8,11 @@ After each attempt, every letter is marked as **in the right place** (green), **
 (gold) or **not in the word** (slate). Friends can also play **party rooms**: matches of several rounds and modes,
 live, with the standings after every round.
 
+<p>
+<img src="https://raw.githubusercontent.com/jfvilas/kwirth/master/plugins/wordmaster/docs/screenshots/landing.png" alt="The page" width="260">
+<img src="https://raw.githubusercontent.com/jfvilas/kwirth/master/plugins/wordmaster/docs/screenshots/game.png" alt="A game" width="260">
+</p>
+
 - Kwirth: https://kwirthmagnify.dev — source at https://github.com/kwirthmagnify/kwirth
 - Plugin source: https://github.com/jfvilas/kwirth (folder `plugins/wordmaster`)
 - License: MIT. The Spanish word lists that come with it (RLA-ES and Wiktionary) keep their own licenses: see
@@ -25,7 +30,7 @@ live, with the standings after every round.
 - **The word never reaches the browser before the game ends**: guesses are scored by the back.
 - **Players have no accounts.** Their game and statistics live in their own browser; the server keeps only
   anonymous daily counters (no IP, no player). Party rooms keep the names the players chose, their words and
-  results, and are deleted 30 days after they end.
+  results, and are deleted 30 days after they end (a setting).
 - Data is stored in Kwirth's Postgres (its own database, `<prefix>wordmaster`), never in ConfigMaps.
 
 ## Requirements
@@ -90,29 +95,36 @@ draws from the unchecked solutions.
 1. A player opens the page, **Play with friends**, writes their name and creates a **room**.
 2. They share the **6-letter code** (to type) or the **link** (`…/channel/wordmaster/?room=<token>`, which fills it).
    Friends join whenever the room is open; who comes in during a match plays from the next one.
-3. When they see fit, the host sets up a **match**: the modes it uses, how many rounds, the time of a round, the
-   time to propose a word and the pause between rounds. Then they **launch** it, for everybody in the room.
-4. The rounds go through the chosen modes in turn. Every round is live: it ends when everybody has finished or
-   its time is over. After each one, everybody sees the **standings** for the pause; then the next one starts by
-   itself.
+3. The host sets up a **match**: how many rounds of each mode (Base, Fewest tries, Fastest, Your word) and which
+   Shrinking rounds (the ones with 6, 5, 4, 3 or 2 tries), from 1 to 50 rounds in all; and the time of a round,
+   the time to propose a word and the pause between rounds. Then they **launch** it, for everybody in the room.
+   The host may launch with nobody else in the room and play alone; Your word needs two players at least.
+4. The match is played to its end with no further set-up: the modes go in blocks (Base, Fewest tries, Fastest,
+   Shrinking, Your word). Every round is live: it ends when everybody has finished or its time is over. After each
+   one, everybody sees the **standings** for the pause; then the next one starts by itself.
 5. At the end, the final standings and every round's word with its RAE link. The room stays open: the host may
-   launch another match (set up as the last one, to begin with), or close the room.
+   set up and launch another match (as the last one, to begin with), or close the room.
 
 | Mode | The word | Tries | Points |
 |---|---|---|---|
 | Base | Drawn by Wordmaster | 6 | The same for every winner: N |
 | Fewest tries | Drawn by Wordmaster | 6 | By place: fewer tries, more points |
 | Fastest | Drawn by Wordmaster | 6 | By place: sooner, more points (only the time counts) |
-| Shrinking | Drawn by Wordmaster | 6 the first time, then 5, 4, 3 and 2 | By place: fewer tries, more points |
-| Your word | A player writes it, in turns (checked against the word list, no suggestions); they sit that round out | 6 | By place: fewer tries, more points |
+| Shrinking | Drawn by Wordmaster | The ones the host chose: 6, 5, 4, 3, 2 | By place: fewer tries, more points |
+| Your word | A player writes it, in turns (checked against the word list, no suggestions); they sit that round out | 6 | As Base: the same for every winner, N |
 
 Points by place: 1st = N, 2nd = N−1… (N = the players of the round); a miss, 0; ties share the place. A proposer
 who gives no word in time loses the turn and sits out the next round. Wordmaster's words are solutions never used
 as a word of the day, nor already played in the room.
 
 A player's identity in a room is an id kept in their browser: a reload keeps them in, another device is another
-player. The host may take a player out, stop a match and close the room. A room with no match for a day closes by
-itself.
+player. **Your rooms**, on the party page, lists the open rooms that browser is in: open one to go back to it, or
+✕ to leave it (the host closes it instead). The host may take a player out, stop a match and, once a match has
+been played, close the room. A room with no match for a day closes by itself.
+
+<img src="https://raw.githubusercontent.com/jfvilas/kwirth/master/plugins/wordmaster/docs/screenshots/room.png" alt="A room: the match set-up" width="300">
+
+On the board, a tap on a tile of the row being typed puts the next letter there (the arrow keys move too).
 
 ## Public API
 
@@ -127,7 +139,8 @@ No authentication; rate limited per client. The full contract is at `/api/v1/ope
 | `POST` | `/api/v1/rooms` · `/api/v1/rooms/join` | Create or join a party room: your player id and the room |
 | `GET` | `/api/v1/rooms/{token}` · `…/events` | The room as you see it; `events` streams it (server-sent events) |
 | `POST` | `/api/v1/rooms/{token}/matches` · `matches/current/cancel` | The host launches a match (its set-up) or stops it |
-| `POST` | `/api/v1/rooms/{token}/propose` · `rounds/{n}/guess` · `remove` · `close` | Play the match; the host's room |
+| `POST` | `/api/v1/rooms/{token}/propose` · `rounds/{n}/guess` | Play the match |
+| `POST` | `/api/v1/rooms/{token}/leave` · `remove` · `close` | A guest leaves; the host takes a player out or closes the room |
 
 The game keeps no state on the server: send **every guess so far, the new one last**, with the day you are playing.
 
@@ -151,9 +164,9 @@ curl -s -X POST $BASE/rooms -H 'Content-Type: application/json' -d '{"name":"Ana
 curl -s -X POST $BASE/rooms/join -H 'Content-Type: application/json' -d '{"room":"QWERTY","name":"Bea"}'
 curl -s $BASE/rooms/<token> -H 'x-wordmaster-player: <playerId>'
 
-# the host launches a match: Base and Your word, in turn, five rounds
+# the host launches a match: 3 Base rounds, 2 Your word rounds and Shrinking with 6 and 4 tries
 curl -s -X POST $BASE/rooms/<token>/matches -H 'Content-Type: application/json' -H 'x-wordmaster-player: <hostId>' \
-     -d '{"modes":["base","proposed"],"rounds":5}'
+     -d '{"rounds":{"base":3,"fewest":0,"fastest":0,"shrinking":0,"proposed":2},"shrinking":[6,4]}'
 ```
 
 Errors are always JSON: `{"error":"<code>","message":"…"}`, with `bad-request` (400), `forbidden` (403),
