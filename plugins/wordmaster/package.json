@@ -4,7 +4,7 @@
     "displayName": "Wordmaster",
     "extensionType": "plugin",
     "publisher": "@jfvilas",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "license": "MIT",
     "tags": [
         "game"
@@ -23,7 +23,7 @@
     "dependencies": {
         "@kwirthmagnify/kwirth-common": "^0.5.98",
         "@kwirthmagnify/kwirth-common-back": "^0.6.22",
-        "@kwirthmagnify/kwirth-common-front": "^0.5.95",
+        "@kwirthmagnify/kwirth-common-front": "^0.5.99",
         "@kwirthmagnify/kwirth-common-sql": "^0.3.13",
         "knex": "^3.3.0",
         "pg": "^8.23.1"

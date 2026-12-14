@@ -45,11 +45,21 @@ live, with the standings after every round.
 
 1. Install the plugin from Kwirth's extensions (`@jfvilas/kwirth-plugin-wordmaster`).
 2. Open a `wordmaster` channel (it needs no cluster) and start it.
-3. **Dictionary → Load RLA-ES**: imports the Spanish dictionary that comes with the plugin: about 1 340 common
-   words as solutions (base forms only, no plural, no conjugation, chosen by frequency) and 3 450 more as valid
-   guesses. Then **Load Wiktionary**: about 2 700
-   more words that RLA-ES lacks (pesto, biota…), as **valid guesses only** — never a solution. Neither brings verb
-   conjugations: of a verb, only its infinitive. Or import your own lists (one word per line) with **Import**.
+3. The dictionary is already there: when Wordmaster starts with an empty dictionary, it loads the two lists that
+   come with it. **RLA-ES**: some 4 700 words; the ones the Spanish Wiktionary gives as a lemma (no plural, no
+   conjugation) and at least as common as the settings say (Zipf 2 by default: about 2 000 words — acebo, ácaro,
+   avena) are the **solutions**, the rest valid guesses. **Wiktionary**: about 2 700 more words that RLA-ES lacks
+   (pesto, biota…), as **valid guesses only**. Neither brings verb conjugations: of a verb, only its infinitive.
+   You may add your own lists (one word per line) with **Import**, and mark or unmark any word as a solution by
+   hand: the table says **by hand** beside it, and that mark stays whatever comes after (Regenerate, the loads, an
+   import).
+
+   - **Dictionary → Load RLA-ES** and **Load Wiktionary** load them again, after updating the plugin to a version
+     with newer lists (RLA-ES follows the RAE, which updates once a year). They only add and update words: they
+     never delete one nor take a mark away.
+   - **Dictionary → Regenerate solutions** applies the setting's frequency both ways to RLA-ES's candidates: the
+     ones as common are solutions, the rest no longer, except a mark set by hand. Your imported words and
+     Wiktionary's keep their marks; the calendar does not change.
 4. **⋮ → Settings**: the time zone (when the day changes), the date of game #1, the page title. The public URLs are
    at the top of the dialog, ready to copy.
 5. Share `<kwirth-root>/channel/wordmaster/`.
@@ -58,9 +68,9 @@ live, with the standings after every round.
 
 | Tab | What you do |
 |---|---|
-| Dictionary | Search, import, export, delete; mark a word as a solution (the calendar only draws solutions) |
-| Calendar | The past and the next 30 days. A day's word is drawn at random on its first visit and never repeats; you may fix the word of a future day |
-| Statistics | Games started, finished and won per day, and how many tries the winners needed, for a period you choose |
+| Dictionary | Search, and show the solutions, the valid guesses or every word; import, export, delete; mark a word as a solution by hand (the calendar only draws solutions); look a word up in the RAE dictionary; load the bundled lists again; regenerate the solutions with the frequency of the settings |
+| Calendar | Two tables: the next 30 days on the left, the ones already played on the right (today first). A day's word is drawn at random on its first visit and never repeats; you may fix the word of a future day |
+| Statistics | Games started, finished and won per day, with the day's word, and how many tries the winners needed, for a period you choose |
 | Rooms | The party rooms (open first), whether a match is being played; close one |
 
 Two scopes govern it: `wordmaster$view` (look) and `wordmaster$admin` (change). Kwirth's `admin` has both.
@@ -74,6 +84,7 @@ Two scopes govern it: `wordmaster$view` (look) and `wordmaster$admin` (change). 
 | Time zone (IANA) | `Europe/Madrid` | When the day changes for every player. Changing it may end today's game early |
 | Date of game #1 | first run | The game numbers count from this day. Changing it renumbers every game |
 | Requests per minute per player | 60 | Above it, the API answers 429 for the rest of the minute (per client IP) |
+| Minimum frequency of a solution (Zipf) | 2 | 0 to 7. 3 is once per million words, 2 once per ten million. Applied by *Regenerate solutions* (and by the loads) |
 | Party rooms | on | Whether players may create rooms |
 | Players per room | 20 | |
 | Rooms per player a day | 3 | Per client IP, counted in memory (no IP is stored) |
@@ -168,11 +179,10 @@ Errors are always JSON: `{"error":"<code>","message":"…"}`, with `bad-request`
 - The bundled word lists come from **RLA-ES** (Recursos Lingüísticos Abiertos del Español, https://github.com/sbosio/rla-es),
   version 2.9, and are distributed under its own terms: **GPL-3.0-or-later, LGPL-3.0-or-later or MPL-1.1-or-later**,
   at your choice. Its license texts and README ship in the package, in `rla-es/`. The lists are derived from its
-  hunspell dictionary by `tools/rla-es.mjs` (base forms as solutions, their plurals and feminines as valid
-  guesses, no verb conjugation).
-- The solutions are chosen by frequency with **wordfreq** by **Robyn Speer** (https://github.com/rspeer/wordfreq),
-  whose data is under **CC BY-SA 4.0**: only the base forms seen at least once per million words (Zipf ≥ 3) are
-  solutions; the rarer ones stay valid guesses. Attribution in `wordfreq/`.
+  hunspell dictionary by `tools/rla-es.mjs` (every form of 5 letters, no verb conjugation).
+- Which of them may be a solution comes from the **Spanish Wiktionary** (a lemma, not a plural, not a proper noun),
+  and how common each is from **wordfreq** by **Robyn Speer** (https://github.com/rspeer/wordfreq), whose data is
+  under **CC BY-SA 4.0** (attribution in `wordfreq/`); the threshold is a setting.
 - The second list (valid guesses only) comes from the **Spanish Wiktionary** (https://es.wiktionary.org, by its
   contributors), through the **wiktextract** extraction published by **kaikki.org**, and is distributed under
   **CC BY-SA 4.0**. Its license text and attribution ship in the package, in `wiktionary/`. It is derived by

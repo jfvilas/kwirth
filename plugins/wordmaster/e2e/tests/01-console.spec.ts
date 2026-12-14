@@ -118,24 +118,42 @@ test('dictionary: an import adds the words that are words, and says which lines 
     await expect(word(E2E_WORDS[0])).toContainText(E2E_WORDS[0].toUpperCase())
 })
 
-test('dictionary: a word marked as a solution counts as one, and the switch shows only the solutions', async () => {
+test('dictionary: a word marked as a solution counts as one, and the filter separates the solutions from the valid guesses', async () => {
     const before = await countOf('wordmaster-count-solutions')
     const box = page.getByTestId(`wordmaster-solution-${E2E_WORDS[0].toUpperCase()}`).locator('input')
     await expect(box).not.toBeChecked()
+    const byHand = page.getByTestId(`wordmaster-manual-${E2E_WORDS[0].toUpperCase()}`)
+    await expect(byHand).toHaveCount(0)
+    // the word can be looked up in the RAE dictionary, in a new tab
+    const rae = page.getByTestId(`wordmaster-rae-${E2E_WORDS[0].toUpperCase()}`)
+    await expect(rae).toHaveAttribute('href', `https://dle.rae.es/${E2E_WORDS[0]}`)
+    await expect(rae).toHaveAttribute('target', '_blank')
     // A controlled box: it shows what the back answered, so it changes when the answer comes (not on the click).
     await box.click()
     await expect(page.getByTestId('wordmaster-count-solutions')).toHaveText(`${before + 1} solutions`, { timeout: 10000 })
     await expect(box).toBeChecked()
+    // marked here, by hand: what Regenerate, Load RAE and an import leave alone
+    await expect(byHand).toHaveText('by hand')
 
-    await page.getByText('Solutions only').click()
+    const filter = async (name: string) => {
+        await page.getByTestId('wordmaster-words-filter').click()
+        await page.getByRole('option', { name, exact: true }).click()
+    }
+    await filter('Solutions')
     await expect(word(E2E_WORDS[0])).toBeVisible({ timeout: 10000 })
     await expect(word(E2E_WORDS[1])).toHaveCount(0)
-    await page.getByText('Solutions only').click()
+    await filter('Valid guesses')
     await expect(word(E2E_WORDS[1])).toBeVisible({ timeout: 10000 })
+    await expect(word(E2E_WORDS[0])).toHaveCount(0)
+    await filter('All words')
+    await expect(word(E2E_WORDS[0])).toBeVisible({ timeout: 10000 })
+    await expect(word(E2E_WORDS[1])).toBeVisible()
 
     // back to a valid guess: nothing of the run may be drawn by the calendar
     await page.getByTestId(`wordmaster-solution-${E2E_WORDS[0].toUpperCase()}`).locator('input').click()
     await expect(page.getByTestId('wordmaster-count-solutions')).toHaveText(`${before} solutions`, { timeout: 10000 })
+    // unmarked by hand is by hand too
+    await expect(byHand).toHaveText('by hand')
 })
 
 test('dictionary: the export downloads every word, one per line', async () => {
@@ -154,14 +172,25 @@ test('dictionary: a word is deleted after confirming, and kept when the answer i
     await deleteWord(E2E_WORDS[2])
 })
 
-test('calendar: the past and the next 30 days, today marked; only a future day can be fixed (criterion 6)', async () => {
+test('calendar: the next 30 days apart from the played ones, today marked among the played; only a future day can be fixed (criterion 6)', async () => {
     await page.getByTestId('wordmaster-tab-calendar').click()
-    const days = page.locator('[data-testid^="wordmaster-day-"]')
-    await expect(days).toHaveCount(61, { timeout: 15000 })
-    const today = page.locator('[data-testid^="wordmaster-day-"]', { hasText: '(today)' })
+    const days = page.getByTestId('wordmaster-calendar-next').locator('[data-testid^="wordmaster-day-"]')
+    await expect(days).toHaveCount(30, { timeout: 15000 })
+    await expect(days.filter({ hasText: '(today)' })).toHaveCount(0)
+    const played = page.getByTestId('wordmaster-calendar-played')
+    const today = played.locator('[data-testid^="wordmaster-day-"]', { hasText: '(today)' })
     await expect(today).toHaveCount(1)
     const todayDate = ((await today.getAttribute('data-testid')) ?? '').replace('wordmaster-day-', '')
-    await expect(page.getByTestId(`wordmaster-pin-${todayDate}`)).toBeDisabled()
+    // a played day (today included) can no longer be fixed: it has no button
+    await expect(page.getByTestId(`wordmaster-pin-${todayDate}`)).toHaveCount(0)
+    await expect(played.locator('[data-testid^="wordmaster-pin-"]')).toHaveCount(0)
+    // the next days go up from tomorrow, the played ones down from today
+    const nextDates = await days.evaluateAll(rows => rows.map(r => r.getAttribute('data-testid') ?? ''))
+    expect(nextDates).toEqual([...nextDates].sort())
+    expect(nextDates[0].replace('wordmaster-day-', '') > todayDate).toBe(true)
+    const playedDates = await played.locator('[data-testid^="wordmaster-day-"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-testid') ?? ''))
+    expect(playedDates[0]).toBe(`wordmaster-day-${todayDate}`)
+    expect(playedDates).toEqual([...playedDates].sort().reverse())
 
     // The last day of the range is in the future: its dialog checks the word, and is cancelled.
     const lastDate = ((await days.evaluateAll(rows => rows.map(r => r.getAttribute('data-testid') ?? '').sort().pop())) ?? '').replace('wordmaster-day-', '')
@@ -180,6 +209,8 @@ test('statistics: one row per day of the period, the chart, and a custom range t
     await page.getByTestId('wordmaster-tab-statistics').click()
     const rows = page.locator('[data-testid^="wordmaster-stats-2"]')
     await expect(rows).toHaveCount(30, { timeout: 15000 })
+    // every day says its word, or that it was not played
+    await expect(page.locator('[data-testid^="wordmaster-stats-word-"]')).toHaveCount(30)
     await expect(page.getByTestId('wordmaster-stats-chart').locator('.recharts-line')).toHaveCount(3)
     await expect(page.getByTestId('wordmaster-stats-from')).toBeDisabled()
 

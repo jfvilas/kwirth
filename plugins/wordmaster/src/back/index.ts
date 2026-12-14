@@ -11,9 +11,8 @@ import {
     EWordmasterScope, IWordmasterInstanceConfig, IWordmasterRequest, IWordmasterResponse, WORDMASTER_REQUEST, WORDMASTER_RESPONSE,
     WORDMASTER_ROUTER_ALIAS, WORDMASTER_SCOPES, hasWordmasterScope
 } from '../common/WordmasterTypes'
-import { runCommand } from './Console'
+import { runCommand, seedDictionary } from './Console'
 import { replaceRoomTicker } from './party/Rooms'
-import { ensureSchemaOnce } from './db/Schema'
 import { buildDelegatingRouter, buildRouter, registerRouter } from './api/Router'
 
 declare const __WORDMASTER_VERSION__: string
@@ -73,11 +72,11 @@ export class WordmasterChannel implements IChannel {
     // The console's RBAC scopes (security editor + validation), checked by the channel on every command (F4).
     getScopeCatalog = (): IExtensionScope[] => WORDMASTER_SCOPES
 
-    // The schema is made at start, so that the first player does not wait for it. A database that is not there yet
-    // is not fatal: every answer retries it and says NOT_READY meanwhile.
+    // The schema is made at start, so that the first player does not wait for it, and an empty dictionary gets the
+    // bundled lists. A database that is not there yet is not fatal: every answer retries it and says NOT_READY meanwhile.
     startChannel = async (): Promise<void> => {
         try {
-            await ensureSchemaOnce()
+            if (await seedDictionary()) this.backChannelObject.logInfo?.('[wordmaster] the dictionary was empty: RLA-ES and Wiktionary loaded')
         }
         catch (err) {
             this.backChannelObject.logWarning?.(`[wordmaster] the database is not reachable yet: ${err}`)

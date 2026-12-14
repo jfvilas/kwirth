@@ -23,7 +23,7 @@ const NOW = new Date()
 let today = ''
 
 const word = (display: string, isSolution: boolean): IWordmasterWord =>
-    ({ word: normalizeWord(display) ?? '', display, isSolution })
+    ({ word: normalizeWord(display) ?? '', display, isSolution, manualSolution: false })
 
 before(async () => {
     await ensureSchemaOnce()
@@ -45,9 +45,9 @@ test('no solutions in the dictionary: today is NOT_READY, and so is a guess', as
 test('dictionary: words load, and loading the guesses list after the solutions does not demote them', async () => {
     await upsertWords(['duque', 'árbol', 'niños'].map(d => word(d, true)))
     await upsertWords(['duque', 'ropas', 'dente', 'deuda', 'pacos', 'perro', 'gatos', 'lunes'].map(d => word(d, false)))
-    assert.deepEqual(await getWord('DUQUE'), { word: 'DUQUE', display: 'duque', isSolution: true })
-    assert.deepEqual(await getWord('ARBOL'), { word: 'ARBOL', display: 'árbol', isSolution: true })
-    assert.deepEqual(await getWord('NIÑOS'), { word: 'NIÑOS', display: 'niños', isSolution: true })
+    assert.deepEqual(await getWord('DUQUE'), { word: 'DUQUE', display: 'duque', isSolution: true, manualSolution: false })
+    assert.deepEqual(await getWord('ARBOL'), { word: 'ARBOL', display: 'árbol', isSolution: true, manualSolution: false })
+    assert.deepEqual(await getWord('NIÑOS'), { word: 'NIÑOS', display: 'niños', isSolution: true, manualSolution: false })
     assert.deepEqual(await countWords(), { words: 10, solutions: 3 })
 })
 

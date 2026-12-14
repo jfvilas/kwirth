@@ -260,6 +260,11 @@ export const DEFAULT_PARTY_MAX_PLAYERS = 20
 export const DEFAULT_PARTY_ROOMS_PER_CLIENT_PER_DAY = 3
 export const DEFAULT_PARTY_MAX_ACTIVE_ROOMS = 50
 export const DEFAULT_PARTY_RETENTION_DAYS = 30
+// The solutions: the bundled candidates (Wiktionary's lemmas) at least this common, on wordfreq's Zipf scale
+// (2: once per ten million words — acebo, ácaro; 3: once per million).
+export const DEFAULT_SOLUTION_MIN_ZIPF = 2
+export const MIN_SOLUTION_ZIPF = 0
+export const MAX_SOLUTION_ZIPF = 7
 
 // The settings (RF18): one row in Postgres.
 export interface IWordmasterSettings {
@@ -268,6 +273,7 @@ export interface IWordmasterSettings {
     pageTitle: string
     publicEnabled: boolean
     rateLimitPerMinute: number      // per client IP (RF14)
+    solutionMinZipf: number         // the bundled candidates this common are solutions (REGENERATE_SOLUTIONS)
     partyEnabled: boolean           // F6: rooms may be created (the public switch closes them too)
     partyMaxPlayers: number         // F6, D22: players per room
     partyRoomsPerClientPerDay: number   // F6, D22: rooms one client (IP) may create a day
@@ -275,11 +281,19 @@ export interface IWordmasterSettings {
     partyRetentionDays: number      // F6, D24: a closed room is deleted after these days
 }
 
+// Which words of the dictionary a list or an export takes (validated by the user, 2026-12-14).
+export enum EWordFilter {
+    ALL = 'all',                    // every word
+    SOLUTIONS = 'solutions',        // the words the calendar may draw
+    GUESSES = 'guesses'             // valid guesses only: the ones an admin may make solutions
+}
+
 // A dictionary word (RF15).
 export interface IWordmasterWord {
     word: string
     display: string
     isSolution: boolean
+    manualSolution: boolean     // the mark was set by hand (SET_SOLUTION): Regenerate, Load RAE and an import leave it
 }
 
 // One day of the calendar (RF16, D5).
@@ -294,6 +308,7 @@ export interface ICalendarDay {
 // The anonymous counters of one day (RF17, D6).
 export interface IDailyStats {
     date: string
+    word?: string                   // the day's word as written (accents included); absent if it was never drawn
     started: number                 // first guess accepted
     finished: number                // won, or the last attempt used
     won: number
@@ -337,6 +352,7 @@ export enum EWordmasterCommand {
     SET_SETTINGS = 'setsettings',       // ADMIN
     LOAD_RLA_ES = 'loadrlaes',          // ADMIN (F5): import the bundled RLA-ES lists
     LOAD_WIKTIONARY = 'loadwiktionary', // ADMIN: import the bundled Wiktionary list, as valid guesses only
+    REGENERATE_SOLUTIONS = 'regeneratesolutions',   // ADMIN: the bundled candidates as common as the setting say are solutions, the rest not
     LIST_ROOMS = 'listrooms',           // VIEW (F6): the rooms, the open ones first
     CLOSE_ROOM = 'closeroom'            // ADMIN (F6): its match, if any, is cancelled
 }
@@ -359,7 +375,7 @@ export interface IWordmasterRequest extends IInstanceMessage {
     search?: string                     // LIST_WORDS
     offset?: number                     // LIST_WORDS
     limit?: number                      // LIST_WORDS
-    solutionsOnly?: boolean             // LIST_WORDS, EXPORT_WORDS
+    filter?: EWordFilter                // LIST_WORDS, EXPORT_WORDS: ALL when absent
     text?: string                       // IMPORT_WORDS
     asSolutions?: boolean               // IMPORT_WORDS, SET_SOLUTION
     word?: string                       // SET_SOLUTION, DELETE_WORD, PIN_DAY

@@ -1,4 +1,4 @@
-import { ICalendarDay, IDailyStats, IImportResult, IRoomSummary, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
+import { EWordFilter, ICalendarDay, IDailyStats, IImportResult, IRoomSummary, IWordmasterSettings, IWordmasterWord } from '../common/WordmasterTypes'
 
 // The console's tabs; the value is what MUI Tabs carries. The settings are a dialog (the ⋮ menu), not a tab.
 export enum EWordmasterTab {
@@ -25,7 +25,7 @@ export interface IWordmasterData {
     canAdmin: boolean                               // what the back said; it checks it again on every command
     tab: EWordmasterTab
     search: string                                  // the dictionary's search, run by the back
-    solutionsOnly: boolean
+    filter: EWordFilter                             // which words the Dictionary tab lists and exports
     counts?: { words: number, solutions: number }
     today?: string                                  // today in the game's time zone
     settings?: IWordmasterSettings
@@ -44,7 +44,7 @@ export class WordmasterData implements IWordmasterData {
     canAdmin = false
     tab = EWordmasterTab.DICTIONARY
     search = ''
-    solutionsOnly = false
+    filter = EWordFilter.ALL
     counts: { words: number, solutions: number } | undefined = undefined
     today: string | undefined = undefined
     settings: IWordmasterSettings | undefined = undefined

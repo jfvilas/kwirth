@@ -30,16 +30,18 @@ await esbuild.build({
     stdin: {
         contents: `export { buildWiktionaryGuesses } from './src/tools/Wiktionary'
 export { normalizeWord } from './src/common/Engine'
-export { RLA_ES_SOLUTIONS, RLA_ES_GUESSES } from './src/back/dictionary/RlaEs.generated'`,
+export { RLA_ES_CANDIDATES, RLA_ES_GUESSES } from './src/back/dictionary/RlaEs.generated'`,
         resolveDir: process.cwd(),
         loader: 'ts'
     },
     bundle: true, format: 'cjs', platform: 'node', outfile: bundle, logLevel: 'error'
 })
-const { buildWiktionaryGuesses, normalizeWord, RLA_ES_SOLUTIONS, RLA_ES_GUESSES } = createRequire(import.meta.url)(bundle)
+const { buildWiktionaryGuesses, normalizeWord, RLA_ES_CANDIDATES, RLA_ES_GUESSES } = createRequire(import.meta.url)(bundle)
 fs.rmSync(bundle)
 
-const known = new Set(`${RLA_ES_SOLUTIONS}\n${RLA_ES_GUESSES}`.split('\n').map(normalizeWord).filter(Boolean))
+// the candidates go as '<word> <Zipf>'
+const candidates = RLA_ES_CANDIDATES.split('\n').map(line => line.split(' ')[0])
+const known = new Set([...candidates, ...RLA_ES_GUESSES.split('\n')].map(normalizeWord).filter(Boolean))
 
 // The whole extraction is a million lines: read as a stream, kept as text only for the lines of Spanish.
 const lines = []

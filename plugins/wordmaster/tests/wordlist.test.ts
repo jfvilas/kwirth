@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { expand, parseAff, parseDic } from '../src/tools/Hunspell'
 import { buildWordList } from '../src/tools/WordList'
-import { buildWiktionaryGuesses, lemmasOnly, verbFormsOnly, wordsOfEntry } from '../src/tools/Wiktionary'
-import { curateSolutions, decodeMsgpack, zipfTable } from '../src/tools/Frequency'
+import { buildWiktionaryGuesses, solutionLemmas, verbFormsOnly, wordsOfEntry } from '../src/tools/Wiktionary'
+import { decodeMsgpack, zipfTable } from '../src/tools/Frequency'
 
 /*
     F5: the hunspell reader and the RLA-ES → lists heuristic, on a tiny .aff/.dic written the way es_ES's are.
@@ -135,23 +135,27 @@ test('Wiktionary: the words that are only ever a verb form', () => {
     assert.deepEqual([...verbFormsOnly([...WIKTIONARY, ...extra])].sort(), ['amado', 'darán', 'logué', 'plegá'])
 })
 
-test('Wiktionary: the loose words that may be a solution — a lemma of standard Spanish, never a form', () => {
+test('Wiktionary: the words that may be a solution — what it titles a lemma, and never the plural of another', () => {
     const lines = [
-        { word: 'desde', pos: 'prep', lang_code: 'es', senses: [{ glosses: ['Origen'] }] },
-        { word: 'desdé', pos: 'verb', lang_code: 'es', senses: [{ tags: ['form-of'] }] },
-        { word: 'vamos', pos: 'intj', lang_code: 'es' },
-        { word: 'vamos', pos: 'verb', lang_code: 'es', senses: [{ tags: ['form-of'] }] },
-        { word: 'depto', pos: 'noun', lang_code: 'es', senses: [{ tags: ['Argentina', 'colloquial'] }] },
-        { word: 'coche', pos: 'noun', lang_code: 'es', senses: [{ tags: ['Spain'] }] },
-        { word: 'estar', pos: 'verb', lang_code: 'es' },
-        { word: 'darse', pos: 'verb', lang_code: 'es' },
-        { word: 'Lunes', pos: 'noun', lang_code: 'es' }
-    ].map(o => JSON.stringify(o))
-    // desdé (a form) does not take desde away: words as written; darse is no infinitive; Lunes is capitalized
-    assert.deepEqual([...lemmasOnly(lines)].sort(), ['coche', 'desde', 'estar'])
+        { word: 'avena', pos: 'noun', pos_title: 'Sustantivo femenino', lang_code: 'es', senses: [{ glosses: ['Planta'] }] },
+        // a verb form too: the noun page makes it a lemma
+        { word: 'vuelo', pos: 'noun', pos_title: 'Sustantivo masculino', lang_code: 'es', senses: [{ glosses: ['Acción de volar'] }] },
+        { word: 'vuelo', pos: 'verb', pos_title: 'Forma verbal', lang_code: 'es', senses: [{ glosses: ['Primera persona'], tags: ['form-of'] }] },
+        { word: 'desde', pos: 'prep', pos_title: 'Preposición', lang_code: 'es', senses: [{ glosses: ['Origen'] }] },
+        { word: 'cazar', pos: 'verb', pos_title: 'Verbo transitivo', lang_code: 'es', senses: [{ glosses: ['Buscar'] }] },
+        // a noun page, but Wiktionary also says it is a plural
+        { word: 'paños', pos: 'noun', pos_title: 'Sustantivo masculino', lang_code: 'es', senses: [{ glosses: ['Vestiduras'] }] },
+        { word: 'paños', pos: 'noun', pos_title: 'Forma sustantiva', lang_code: 'es', senses: [{ glosses: ['Forma del plural de paño.'] }] },
+        { word: 'dando', pos: 'verb', pos_title: 'Forma verbal', lang_code: 'es', senses: [{ glosses: ['Gerundio de dar.'] }] },
+        { word: 'miami', pos: 'name', pos_title: 'Sustantivo propio', lang_code: 'es', senses: [{ glosses: ['Ciudad'] }] },
+        { word: 'Lunes', pos: 'noun', pos_title: 'Sustantivo masculino', lang_code: 'es' },
+        { word: 'house', pos: 'noun', pos_title: 'Sustantivo', lang_code: 'en' },
+        '{'
+    ].map(o => typeof o === 'string' ? o : JSON.stringify(o))
+    assert.deepEqual([...solutionLemmas(lines)].sort(), ['avena', 'cazar', 'desde', 'vuelo'])
 })
 
-test('frequency: msgpack of wordfreq, the Zipf scale, and the cut', () => {
+test('frequency: msgpack of wordfreq and the Zipf scale', () => {
     // [header {"format":"cB"}, bucket 0 ['de'], bucket 1 [], bucket 2 ['casa']] in msgpack
     const bytes = new Uint8Array([0x94, 0x81, 0xa6, ...Buffer.from('format'), 0xa2, ...Buffer.from('cB'), 0x91, 0xa2, ...Buffer.from('de'), 0x90, 0x91, 0xa4, ...Buffer.from('casa')])
     const decoded = decodeMsgpack(bytes)
@@ -159,9 +163,6 @@ test('frequency: msgpack of wordfreq, the Zipf scale, and the cut', () => {
     const zipf = zipfTable((decoded as unknown[]).slice(1))
     assert.equal(zipf.get('de'), 9)
     assert.equal(zipf.get('casa'), 8.98)
-    const [common, rare] = curateSolutions(['casa', 'jeliz', 'árbol', 'de'], new Map([['casa', 5], ['árbol', 4.2], ['de', 7], ['jeliz', 1.1]]))
-    assert.deepEqual(common, ['árbol', 'casa', 'de'])
-    assert.deepEqual(rare, ['jeliz'])
     assert.throws(() => decodeMsgpack(new Uint8Array([0xc1])), /not supported/)
 })
 

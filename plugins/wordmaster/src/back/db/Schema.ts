@@ -4,7 +4,8 @@ import { provision, getDb } from './Connection'
 
 /*
     Wordmaster's schema (PRD D9). snake_case, dates as 'YYYY-MM-DD' text in the game's time zone, timestamps as
-    ISO-8601 text, create-if-not-exists, no migrations in dev. Never the core's ConfigMaps.
+    ISO-8601 text, create-if-not-exists, no migrations in dev (a new column means dropping its table there: the
+    next start creates it again). Never the core's ConfigMaps.
 */
 
 // The dictionary (RF15): every valid guess; the ones that may be a day's word carry is_solution.
@@ -29,6 +30,8 @@ export const ensureSchema = async (db: Knex): Promise<void> => {
             t.string('word', 16).notNullable().primary()           // normalized (D3)
             t.string('display', 32).notNullable()                   // as written, lowercase, accents included (D15)
             t.boolean('is_solution').notNullable().defaultTo(false)
+            // set by hand in the console: what Regenerate, the bundled loads and an import never change
+            t.boolean('manual_solution').notNullable().defaultTo(false)
             t.string('created_at').notNullable()                    // ISO-8601
             t.index(['is_solution'])
         })

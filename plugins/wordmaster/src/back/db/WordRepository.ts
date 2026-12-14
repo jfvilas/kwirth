@@ -1,4 +1,4 @@
-import { IWordmasterWord } from '../../common/WordmasterTypes'
+import { EWordFilter, IWordmasterWord } from '../../common/WordmasterTypes'
 import { IDrawnWord } from '../party/RoomEngine'
 import { getDb } from './Connection'
 import { TABLE_CALENDAR, TABLE_WORDS } from './Schema'
@@ -12,21 +12,24 @@ import { TABLE_CALENDAR, TABLE_WORDS } from './Schema'
 const CHUNK = 1000
 
 // A stored word as IWordmasterWord.
-const WORD_COLUMNS = { word: 'word', display: 'display', isSolution: 'is_solution' }
+const WORD_COLUMNS = { word: 'word', display: 'display', isSolution: 'is_solution', manualSolution: 'manual_solution' }
 
-// Adds or updates words. A word already there keeps the solution mark it had unless the new one says it is a
-// solution: loading the "valid guesses" list after the "solutions" one must not demote them.
+/*
+    Adds or updates words. A word already there keeps the solution mark it had unless the new one says it is a
+    solution: loading the "valid guesses" list after the "solutions" one must not demote them. A mark set by hand
+    is never changed here, either way (an import, Load RAE, Load Wiktionary); nor is whether it was.
+*/
 export const upsertWords = async (words: IWordmasterWord[]): Promise<number> => {
     const db = getDb()
     const now = new Date().toISOString()
     for (let i = 0; i < words.length; i += CHUNK) {
-        const rows = words.slice(i, i + CHUNK).map(w => ({ word: w.word, display: w.display, is_solution: w.isSolution, created_at: now }))
+        const rows = words.slice(i, i + CHUNK).map(w => ({ word: w.word, display: w.display, is_solution: w.isSolution, manual_solution: w.manualSolution, created_at: now }))
         await db(TABLE_WORDS)
             .insert(rows)
             .onConflict('word')
             .merge({
                 display: db.raw('excluded.display'),
-                is_solution: db.raw(`${TABLE_WORDS}.is_solution OR excluded.is_solution`)
+                is_solution: db.raw(`${TABLE_WORDS}.is_solution OR (excluded.is_solution AND NOT ${TABLE_WORDS}.manual_solution)`)
             })
     }
     return words.length
@@ -42,12 +45,22 @@ export const knownWords = async (words: string[]): Promise<Set<string>> => {
 export const getWord = async (word: string): Promise<IWordmasterWord | undefined> =>
     getDb()(TABLE_WORDS).select(WORD_COLUMNS).where({ word }).first()
 
-// RF15: a page of the dictionary, alphabetical, filtered by a piece of the (normalized) word.
-export const listWords = async (search: string, offset: number, limit: number, solutionsOnly: boolean): Promise<{ words: IWordmasterWord[], total: number }> => {
+// The mark a filter asks for; undefined: any.
+const markOf = (filter: EWordFilter): boolean | undefined => {
+    switch (filter) {
+        case EWordFilter.SOLUTIONS: return true
+        case EWordFilter.GUESSES: return false
+        case EWordFilter.ALL: return undefined
+    }
+}
+
+// RF15: a page of the dictionary, alphabetical, filtered by a piece of the (normalized) word and by its mark.
+export const listWords = async (search: string, offset: number, limit: number, filter: EWordFilter): Promise<{ words: IWordmasterWord[], total: number }> => {
+    const mark = markOf(filter)
     const filtered = () => {
         const q = getDb()(TABLE_WORDS)
         if (search) q.where('word', 'like', `%${search.replace(/[%_\\]/g, '\\$&')}%`)
-        if (solutionsOnly) q.where('is_solution', true)
+        if (mark !== undefined) q.where('is_solution', mark)
         return q
     }
     const row: { total?: string | number } | undefined = await filtered().count({ total: '*' }).first()
@@ -60,16 +73,28 @@ export const listWords = async (search: string, offset: number, limit: number, s
 }
 
 // Every word as written, one per line, alphabetical: what an import takes back.
-export const exportWords = async (solutionsOnly: boolean): Promise<string> => {
+export const exportWords = async (filter: EWordFilter): Promise<string> => {
+    const mark = markOf(filter)
     const q = getDb()(TABLE_WORDS).select('display').orderBy('word')
-    if (solutionsOnly) q.where('is_solution', true)
+    if (mark !== undefined) q.where('is_solution', mark)
     const rows: { display: string }[] = await q
     return rows.map(r => r.display).join('\n') + (rows.length ? '\n' : '')
 }
 
-// Whether the word exists; its mark set as asked.
+// By hand (the console's Solution box): whether the word exists; its mark set as asked, and kept as manual.
 export const setSolution = async (word: string, isSolution: boolean): Promise<boolean> =>
-    (await getDb()(TABLE_WORDS).where({ word }).update({ is_solution: isSolution })) > 0
+    (await getDb()(TABLE_WORDS).where({ word }).update({ is_solution: isSolution, manual_solution: true })) > 0
+
+// The mark of many words at once (the bundled candidates, REGENERATE_SOLUTIONS), but for the ones set by hand.
+// How many words it changed.
+export const setSolutions = async (words: string[], isSolution: boolean): Promise<number> => {
+    let changed = 0
+    for (let i = 0; i < words.length; i += CHUNK) {
+        changed += await getDb()(TABLE_WORDS).whereIn('word', words.slice(i, i + CHUNK)).where('manual_solution', false)
+            .whereNot('is_solution', isSolution).update({ is_solution: isSolution })
+    }
+    return changed
+}
 
 export const deleteWord = async (word: string): Promise<boolean> =>
     (await getDb()(TABLE_WORDS).where({ word }).delete()) > 0
