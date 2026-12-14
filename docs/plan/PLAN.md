@@ -384,6 +384,19 @@ Sustituye a la sala de F6 (PRD §11 rediseñado: flujo, RF20b, D19–D21, D27). 
 - Publicar `@jfvilas/kwirth-plugin-wordmaster`, añadir su entrada al `manifest.json` raíz de jfvilas/kwirth, crear
   el tag y subir con subtree.
 
+## V2 (backlog) — no entra en esta versión
+
+### V2.1 — Jugadores y cuentas (PRD §12, usuario 2026-12-14) — PENDIENTE: validar el PRD y sus tipos
+Dos modos de jugador (anónimo, el de hoy; y con cuenta), signup con email opcional validado por un sender de
+Kwirth, login en otro dispositivo (código al email o IdP de Kwirth), y borrado de los anónimos con 1 año sin
+actividad. Fases propuestas:
+- **a)** Id de jugador para todo navegador que juega, estadísticas del día en el back, última actividad y la
+  limpieza de anónimos (RF30, RF31, RF37).
+- **b)** Signup, validación por email (sender elegido en los ajustes), login por código, cerrar sesión y borrar
+  la cuenta; *Your rooms* e historial ligados a la cuenta (RF32–RF36, RF38).
+- **c)** IdP de Kwirth (D36). ⛔ Depende de un cambio en el core (acceso a los IdP para los plugins): otro
+  producto y otra sesión.
+
 ## Estado
 
 **2026-12-14 — UX de la party y del tablero (usuario). Pendiente de tu QA; sigue PARADA EN EL GATE de F7.**

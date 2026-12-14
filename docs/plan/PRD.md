@@ -351,7 +351,10 @@ Convive con la palabra del día, que no cambia.
   un **código corto** de la sala (p. ej. 6 letras, válido solo mientras se puede entrar), que es lo que se
   teclea. Propuesta: (b).
 
-## 12. Jugadores y cuentas
+## 12. Jugadores y cuentas — **V2**
+
+> **Feature de V2 (usuario, 2026-12-14)**: no entra en la versión actual (F0–F7); D6 sigue en vigor hasta
+> entonces. Lo que sigue es el borrador para cuando se aborde.
 
 > **Pedido el 2026-12-14 (usuario)**: un proceso de *signup* con validación por email **opcional**, enviada por
 > un **sender** de Kwirth; y que se borren los jugadores sin *signup* que lleven **1 año** inactivos. Revisa D6
