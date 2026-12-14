@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-    IDrawnWord, IStoredRoom, IStoredRound, RoomError, advance, cancelMatch, closeByHost, drawnRounds, guessWord, joinRoom,
+    IDrawnWord, IStoredRoom, IStoredRound, RoomError, advance, cancelMatch, closeByHost, drawnRounds, guessWord, joinRoom, leaveRoom,
     launchMatch, matchConfig, newRoom, nextDeadline, proposeWord, removePlayer, roundPoints, standingsOf, summaryOf,
     viewFor, wordsPlayed
 } from '../src/back/party/RoomEngine'
@@ -256,6 +256,26 @@ test('remove: out of the match playing (the round no longer waits for them), and
     assert.equal(viewFor(room, B, after(3)).me.removed, true)
     assert.deepEqual(viewFor(room, A, after(3)).match?.standings.map(s => s.seat), [1, 3])
     assert.equal(summaryOf(room).players, 2)
+})
+
+test('leave: a guest goes out by themselves (as if removed; their name free again); the host may not', () => {
+    const room = room3()
+    launch(room, [EPartyMode.BASE], 2)
+    refusal(() => leaveRoom(room, A, T0), EApiError.CONFLICT, /close it instead/)
+    refusal(() => leaveRoom(room, 'nobody', T0), EApiError.FORBIDDEN, /not in this room/)
+    guessWord(room, A, 1, 'DUQUE', after(1))
+    guessWord(room, C, 1, 'DUQUE', after(2))
+    // the round waited for Bea only: she leaves and it closes
+    leaveRoom(room, B, after(3))
+    assert.equal(roundsOf(room)[0].status, ERoundStatus.CLOSED)
+    assert.equal(viewFor(room, B, after(3)).me.removed, true)
+    assert.equal(summaryOf(room).players, 2)
+    refusal(() => leaveRoom(room, B, after(4)), EApiError.CONFLICT, /no longer in this room/)
+    // her name is free again
+    joinRoom(room, 'b2', 'Bea', 20, after(5))
+    // a closed room is left by nobody
+    closeByHost(room, A, after(6))
+    refusal(() => leaveRoom(room, C, after(7)), EApiError.CONFLICT, /closed/)
 })
 
 test('stop a match, close a room, and the room nobody plays in for a day', () => {

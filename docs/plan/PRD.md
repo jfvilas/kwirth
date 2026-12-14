@@ -285,7 +285,10 @@ Convive con la palabra del día, que no cambia.
 - **RF24** La ronda la juegan todos los de la partida menos quien propone (D21) y quien perdió su turno.
 - **RF25** Clasificación de la partida al final de cada ronda y al final, visible para todos los de la sala. Cada
   ronda muestra su palabra en cuanto se puede (D26), con quién la propuso y el enlace a la RAE.
-- **RF26** El anfitrión puede quitar a un participante, parar la partida en curso y cerrar la sala.
+- **RF26** El anfitrión puede quitar a un participante, parar la partida en curso y cerrar la sala. Un invitado
+  puede **salir** de la sala (como si le quitaran: su nombre queda libre); el anfitrión no sale, la cierra. En
+  la página, «Your rooms» lista las salas abiertas del navegador: abrir, cerrar (anfitrión) o salir (invitado)
+  (usuario, 2026-12-14).
 - **RF27** Admin: lista de salas (abiertas y cerradas, con partida en juego o no), cerrar una sala y límites
   (D22).
 

@@ -369,7 +369,7 @@ test('console (RF27): the room listed with its match; another launched; an admin
     openHost = undefined
 })
 
-test('Your rooms: a guest takes a room off their list; its host closes it from there', async () => {
+test('Your rooms: a guest leaves a room from their list; its host closes it from there', async () => {
     const [host, bea] = players
     // a room of its own for this test (the closed one is not listed)
     await host.goto(`${publicUrl}#/party`)
@@ -382,7 +382,7 @@ test('Your rooms: a guest takes a room off their list; its host closes it from t
     await bea.getByTestId('party-join').click()
     await expect(roomOf(bea)).toHaveAttribute('data-status', 'open', { timeout: 15000 })
 
-    // the guest: off the list, in this browser only (the room stays open)
+    // the guest leaves: off their list, and out of the room (which stays open)
     await bea.goto(`${publicUrl}#/party`)
     await expect(bea.getByTestId(`party-my-room-${token}`)).toContainText('host Ana e2e', { timeout: 15000 })
     bea.once('dialog', d => void d.accept())
@@ -394,7 +394,7 @@ test('Your rooms: a guest takes a room off their list; its host closes it from t
 
     // the host: closed for everybody
     await host.goto(`${publicUrl}#/party`)
-    await expect(host.getByTestId(`party-my-room-${token}`)).toContainText('you host · 2 players', { timeout: 15000 })
+    await expect(host.getByTestId(`party-my-room-${token}`)).toContainText('you host · 1 player', { timeout: 15000 })
     host.once('dialog', d => void d.accept())
     await host.getByTestId(`party-my-room-close-${token}`).click()
     await expect(host.getByTestId(`party-my-room-${token}`)).toHaveCount(0, { timeout: 15000 })

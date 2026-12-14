@@ -78,7 +78,7 @@ test('openapi: the contract, with this server', async () => {
         '/today', '/guess', '/solution/{date}',
         '/rooms', '/rooms/join', '/rooms/{token}', '/rooms/{token}/events', '/rooms/{token}/matches',
         '/rooms/{token}/matches/current/cancel', '/rooms/{token}/propose', '/rooms/{token}/rounds/{round}/guess',
-        '/rooms/{token}/remove', '/rooms/{token}/close'
+        '/rooms/{token}/remove', '/rooms/{token}/leave', '/rooms/{token}/close'
     ])
 })
 
