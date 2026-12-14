@@ -314,12 +314,12 @@ test('a match: set up and launched by the host; a platform round, the standings 
     await guess(first, mine, 1, true)
     await guess(second, mine, 0, true)
 
-    // the end: the final standings (Base gave 3 + 3, Your word 2 + 1: 9 in all), the room waits for another match
+    // the end: the final standings (Base gave 3 + 3, Your word 2 + 2, as Base: 10 in all), the room waits for another match
     for (const p of players) {
         await expect(roomOf(p)).toHaveAttribute('data-match', 'none', { timeout: 20000 })
         await expect(p.getByTestId('party-final')).toContainText('Match 1: final standings')
         await expect(p.getByTestId('party-round-2')).toContainText(mine.toUpperCase())
-        expect((await pointsOf(p)).reduce((a, b) => a + b, 0)).toBe(9)
+        expect((await pointsOf(p)).reduce((a, b) => a + b, 0)).toBe(10)
         await expect(p.getByTestId('party-history')).toContainText('Match 1')
     }
     // the next match's set-up starts as the last one was

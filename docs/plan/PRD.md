@@ -312,7 +312,7 @@ Convive con la palabra del día, que no cambia.
   | 2 | **Menos intentos** | la sortea la plataforma | 6 | por puestos, según intentos |
   | 3 | **Más rápido** | la sortea la plataforma | 6 | por puestos, solo por tiempo (la ronda espera a todos) |
   | 4 | **Reducción progresiva** | la sortea la plataforma | una ronda por cada número que marque el anfitrión entre 6, 5, 4, 3 y 2, de más a menos | por puestos, según intentos |
-  | 5 | **Tu palabra** | la propone un participante por turno (D19) | 6 | por puestos, según intentos |
+  | 5 | **Tu palabra** | la propone un participante por turno (D19) | 6 | fijos, como Base: N a cada acertante (usuario, 2026-12-14: «el juego es el mismo, solo cambia quién pone la palabra») |
 
   Puntos por puestos: 1.º = N, 2.º = N−1… (N = jugadores de la ronda); quien falla, 0; los empates **comparten
   puesto**. Los puntos son **por partida**; la sala guarda el historial de partidas con sus ganadores.

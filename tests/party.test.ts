@@ -187,13 +187,14 @@ test('a round: the word only to who finished it (D26); the pause with the standi
     assert.equal(viewFor(room, A, after(300)).match?.number, 2)
 })
 
-test('points: base fixed, fewest and shrinking by tries, fastest by time only; ties share the place', () => {
+test('points: base and your word fixed, fewest and shrinking by tries, fastest by time only; ties share the place', () => {
     const seats = [1, 2, 3, 4]
     const plays: [number, number, boolean, number][] = [[1, 3, true, 90], [2, 3, true, 10], [3, 5, true, 5], [4, 6, false, 50]]
     assert.deepEqual(roundPoints(played(EPartyMode.BASE, plays), seats).map(p => p.points), [4, 4, 4, 0])
     assert.deepEqual(roundPoints(played(EPartyMode.FEWEST, plays), seats).map(p => p.points), [4, 4, 2, 0])
     assert.deepEqual(roundPoints(played(EPartyMode.SHRINKING, plays), seats).map(p => p.points), [4, 4, 2, 0])
-    assert.deepEqual(roundPoints(played(EPartyMode.PROPOSED, plays), seats).map(p => p.points), [4, 4, 2, 0])
+    // Your word is Base with a player's word (usuario, 2026-12-14)
+    assert.deepEqual(roundPoints(played(EPartyMode.PROPOSED, plays), seats).map(p => p.points), [4, 4, 4, 0])
     assert.deepEqual(roundPoints(played(EPartyMode.FASTEST, plays), seats).map(p => p.points), [2, 3, 4, 0])
     assert.deepEqual(roundPoints(played(EPartyMode.FASTEST, [[1, 2, true, 7], [2, 4, true, 7]]), [1, 2]).map(p => p.points), [2, 2])
     // a seat that sits out is not counted, even if it played
@@ -227,7 +228,8 @@ test('proposed: the proposer writes it and sits it out; out of time, the turn is
     guessWord(room, B, 1, 'DUQUE', after(10))
     guessWord(room, C, 1, 'PERRO', after(11))
     guessWord(room, C, 1, 'DUQUE', after(12))
-    assert.deepEqual(rounds[0].points, [{ seat: 2, points: 2 }, { seat: 3, points: 1 }])
+    // both got it: N = 2 each, the tries do not count
+    assert.deepEqual(rounds[0].points, [{ seat: 2, points: 2 }, { seat: 3, points: 2 }])
     // the pause, then B's turn; B says nothing for 60 s: skipped at once, C's turn, B sits it out
     advance(room, after(22))
     assert.equal(rounds[1].status, ERoundStatus.PROPOSING)
@@ -238,7 +240,7 @@ test('proposed: the proposer writes it and sits it out; out of time, the turn is
     assert.deepEqual(rounds[2].sitOut, [3, 2])
     for (let i = 0; i < 6; i++) guessWord(room, A, 3, 'PERRO', after(91 + i))
     assert.equal(room.matches[0].status, EMatchStatus.FINISHED)
-    assert.deepEqual(standingsOf(room.matches[0]), [{ seat: 2, points: 2, place: 1 }, { seat: 3, points: 1, place: 2 }, { seat: 1, points: 0, place: 3 }])
+    assert.deepEqual(standingsOf(room.matches[0]), [{ seat: 2, points: 2, place: 1 }, { seat: 3, points: 2, place: 1 }, { seat: 1, points: 0, place: 3 }])
     assert.equal(viewFor(room, A, after(100)).match?.rounds[1].proposerSeat, 2)
 })
 
