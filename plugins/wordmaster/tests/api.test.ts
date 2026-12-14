@@ -9,7 +9,7 @@ import { getSettings, saveSettings } from '../src/back/db/SettingsRepository'
 import { answerGuess, answerSolution, answerToday, forgetSettings } from '../src/back/api/Answers'
 import { addDays, todayIn } from '../src/common/Days'
 import { normalizeWord } from '../src/common/Engine'
-import { EApiError, EDleStatus, EGuessRejection, EHint, IApiErrorBody, IGuessResponse, IRevealedWord, IToday, IWordmasterWord } from '../src/common/WordmasterTypes'
+import { EApiError, EGuessRejection, EHint, IApiErrorBody, IGuessResponse, IRevealedWord, IToday, IWordmasterWord } from '../src/common/WordmasterTypes'
 
 /*
     F2 against a throwaway Postgres database (RF10–RF12, D4–D6). On Linux: KWIRTH_SQL_PORT=5433 npm test.
@@ -45,9 +45,9 @@ test('no solutions in the dictionary: today is NOT_READY, and so is a guess', as
 test('dictionary: words load, and loading the guesses list after the solutions does not demote them', async () => {
     await upsertWords(['duque', 'árbol', 'niños'].map(d => word(d, true)))
     await upsertWords(['duque', 'ropas', 'dente', 'deuda', 'pacos', 'perro', 'gatos', 'lunes'].map(d => word(d, false)))
-    assert.deepEqual(await getWord('DUQUE'), { word: 'DUQUE', display: 'duque', isSolution: true, dleStatus: EDleStatus.PENDING })
-    assert.deepEqual(await getWord('ARBOL'), { word: 'ARBOL', display: 'árbol', isSolution: true, dleStatus: EDleStatus.PENDING })
-    assert.deepEqual(await getWord('NIÑOS'), { word: 'NIÑOS', display: 'niños', isSolution: true, dleStatus: EDleStatus.PENDING })
+    assert.deepEqual(await getWord('DUQUE'), { word: 'DUQUE', display: 'duque', isSolution: true })
+    assert.deepEqual(await getWord('ARBOL'), { word: 'ARBOL', display: 'árbol', isSolution: true })
+    assert.deepEqual(await getWord('NIÑOS'), { word: 'NIÑOS', display: 'niños', isSolution: true })
     assert.deepEqual(await countWords(), { words: 10, solutions: 3 })
 })
 

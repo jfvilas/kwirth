@@ -14,7 +14,6 @@ export const defaultSettings = (now: Date = new Date()): IWordmasterSettings => 
     pageTitle: DEFAULT_PAGE_TITLE,
     publicEnabled: true,
     rateLimitPerMinute: DEFAULT_RATE_LIMIT_PER_MINUTE,
-    dleCheckEnabled: true,
     partyEnabled: true,
     partyMaxPlayers: DEFAULT_PARTY_MAX_PLAYERS,
     partyRoomsPerClientPerDay: DEFAULT_PARTY_ROOMS_PER_CLIENT_PER_DAY,

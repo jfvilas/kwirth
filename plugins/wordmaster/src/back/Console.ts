@@ -1,14 +1,13 @@
 import { IInstanceMessage } from '@kwirthmagnify/kwirth-common'
 import {
-    EDleStatus, EWordmasterCommand, EWordmasterMessageSubtype, ICalendarDay, IDailyStats, IImportResult, IWordmasterRequest,
+    EWordmasterCommand, EWordmasterMessageSubtype, ICalendarDay, IDailyStats, IImportResult, IWordmasterRequest,
     IWordmasterResponse, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORD_LENGTH
 } from '../common/WordmasterTypes'
 import { normalizeWord } from '../common/Engine'
 import { addDays, daysBetween, gameNumber, isValidDate, todayIn } from '../common/Days'
 import { settingsProblem } from '../common/Settings'
 import { ensureSchemaOnce } from './db/Schema'
-import { countWords, deleteWord, exportWords, getWord, listWords, requeueUnknown, setSolution, upsertWords } from './db/WordRepository'
-import { getDleChecker } from './dictionary/Dle'
+import { countWords, deleteWord, exportWords, getWord, listWords, setSolution, upsertWords } from './db/WordRepository'
 import { listRooms, withRoom } from './db/RoomRepository'
 import { RoomError, closeRoom } from './party/RoomEngine'
 import { publish } from './party/Rooms'
@@ -81,18 +80,12 @@ const everyDay = (from: string, to: string, stored: IDailyStats[]): IDailyStats[
 // What a command answers is the response without the envelope the channel adds.
 type TCommandAnswer = Omit<IWordmasterResponse, keyof IInstanceMessage | 'msgtype'>
 
-// F5: the checker runs while it is switched on in the settings; it stops by itself when nothing is pending.
-export const applyDleSetting = (settings: IWordmasterSettings): void => {
-    if (settings.dleCheckEnabled) getDleChecker().start()
-    else getDleChecker().stop()
-}
-
 export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean, user: string, now: Date = new Date()): Promise<TCommandAnswer> => {
     await ensureSchemaOnce()
     const settings = await getSettings(now)
     const today = todayIn(settings.timeZone, now)
     const overview = async (): Promise<TCommandAnswer> =>
-        ({ subtype: EWordmasterMessageSubtype.OVERVIEW, canAdmin, counts: await countWords(), settings, today, dle: await getDleChecker().state() })
+        ({ subtype: EWordmasterMessageSubtype.OVERVIEW, canAdmin, counts: await countWords(), settings, today })
 
     switch (request.command) {
         case EWordmasterCommand.OVERVIEW:
@@ -148,7 +141,6 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             const known = await getWord(word)
             if (!known) refuse(`'${word}' is not in the dictionary`)
             if (!known?.isSolution) refuse(`'${word}' is not a solution: mark it as one first`)
-            if (known?.dleStatus === EDleStatus.MISSING) refuse(`'${word}' is not in the DLE: it cannot be a day's word`)
             const used = await dayOfWord(word)
             if (used && used !== date) refuse(`'${word}' is already the word of ${used}`)
             await pinDay(date, word)
@@ -177,7 +169,6 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             await saveSettings(incoming, user)
             // The public side reads them through a short cache: the next request sees these.
             forgetSettings()
-            applyDleSetting(incoming)
             return { subtype: EWordmasterMessageSubtype.SETTINGS, canAdmin, settings: incoming }
         }
 
@@ -191,8 +182,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
                 imported: (await upsertWords(solutions)) + (await upsertWords(guesses)),
                 rejected: [...solutionsResult.rejected, ...guessesResult.rejected]
             }
-            applyDleSetting(settings)
-            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords(), dle: await getDleChecker().state() }
+            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords() }
         }
 
         case EWordmasterCommand.LOAD_WIKTIONARY: {
@@ -200,8 +190,7 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             // Valid guesses only: a word already a solution stays one (upsertWords never demotes), none becomes one.
             const [guesses, result] = parseWordList(WIKTIONARY_GUESSES, false)
             result.imported = await upsertWords(guesses)
-            applyDleSetting(settings)
-            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords(), dle: await getDleChecker().state() }
+            return { subtype: EWordmasterMessageSubtype.IMPORT, canAdmin, importResult: result, counts: await countWords() }
         }
 
         case EWordmasterCommand.LIST_ROOMS:
@@ -217,17 +206,6 @@ export const runCommand = async (request: IWordmasterRequest, canAdmin: boolean,
             if (!done) refuse('There is no such room')
             if (done) publish(done.room, now)
             return { subtype: EWordmasterMessageSubtype.ROOMS, canAdmin, rooms: await listRooms(MAX_ROOMS_LISTED) }
-        }
-
-        case EWordmasterCommand.GET_DLE:
-            return { subtype: EWordmasterMessageSubtype.DLE, canAdmin, dle: await getDleChecker().state() }
-
-        case EWordmasterCommand.CHECK_DLE: {
-            requireAdmin(canAdmin, 'check the dictionary')
-            if (!settings.dleCheckEnabled) refuse('The DLE check is switched off in the settings')
-            await requeueUnknown()
-            getDleChecker().start()
-            return { subtype: EWordmasterMessageSubtype.DLE, canAdmin, dle: await getDleChecker().state() }
         }
 
         default:

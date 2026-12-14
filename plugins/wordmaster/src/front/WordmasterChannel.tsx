@@ -55,7 +55,6 @@ export class WordmasterChannel implements IChannel {
                 const response = message as IWordmasterResponse
                 if (response.msgtype !== WORDMASTER_RESPONSE) return { action: EChannelRefreshAction.NONE }
                 if (response.canAdmin !== undefined) data.canAdmin = response.canAdmin
-                if (response.dle) data.dle = response.dle
                 switch (response.subtype) {
                     case EWordmasterMessageSubtype.OVERVIEW:
                         data.counts = response.counts

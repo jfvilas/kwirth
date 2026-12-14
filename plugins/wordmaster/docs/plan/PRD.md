@@ -214,7 +214,9 @@ Cerrados por el usuario el 2026-12-12 (antes A1, A2, A3 y A5):
   1. **Lista de partida libre**: el diccionario ortográfico **RLA-ES** (el de LibreOffice/hunspell, licencia libre
      y conforme a la norma académica), filtrado a 5 letras. Como *soluciones* solo entran las formas base (sin
      plurales ni formas verbales conjugadas). Como *intentos válidos*, todas las de 5 letras.
-  2. **Comprobación contra el DLE**: cada palabra candidata a *solución* se comprueba en `dle.rae.es` antes de
+  2. ~~**Comprobación contra el DLE**~~ — **quitada en 0.1.1 (usuario, 2026-12-14)**: el DLE contesta 403 a
+     cualquier servidor y nunca comprobó una palabra; las soluciones son la lista curada de RLA-ES por frecuencia
+     (P6). Queda solo el enlace de D15. Lo que se diseñó: cada palabra candidata a *solución* se comprueba en `dle.rae.es` antes de
      poder salir en el calendario. Solo se guarda el resultado (está / no está) y la forma con tilde para el
      enlace (D15). Nunca se guardan definiciones. La comprobación se hace a ritmo lento (una petición cada pocos
      segundos), cuando el admin la lanza o cuando entra una palabra nueva, y no cuando juega un jugador.

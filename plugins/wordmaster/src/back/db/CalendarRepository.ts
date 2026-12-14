@@ -1,4 +1,4 @@
-import { EDleStatus, ICalendarDay } from '../../common/WordmasterTypes'
+import { ICalendarDay } from '../../common/WordmasterTypes'
 import { getDb } from './Connection'
 import { TABLE_CALENDAR, TABLE_WORDS } from './Schema'
 
@@ -17,8 +17,7 @@ export const getDay = async (date: string): Promise<Omit<ICalendarDay, 'number'>
 
 /*
     D5: the day's word, drawing it the first time the day is asked for. The draw is among the solutions that have
-    never been a day's word and that the DLE does not deny (F5), the ones it confirmed first, at random within each
-    group (P5: the unchecked ones are still drawn if there is no confirmed one left). It is stored at once: the day stays fixed even if the dictionary changes
+    never been a day's word, at random. It is stored at once: the day stays fixed even if the dictionary changes
     later. Two requests drawing at the same moment are settled by the keys: the date is unique (the second insert
     does nothing and both read the first's word) and so is the word (a clash with another day is drawn again).
     undefined: there is no solution left to draw.
@@ -31,9 +30,8 @@ export const drawDay = async (date: string): Promise<Omit<ICalendarDay, 'number'
         const candidate: { word: string } | undefined = await db(TABLE_WORDS)
             .select('word')
             .where('is_solution', true)
-            .whereNot('dle_status', EDleStatus.MISSING)
             .whereNotIn('word', db(TABLE_CALENDAR).select('word'))
-            .orderByRaw('(dle_status = ?) desc, random()', [EDleStatus.VERIFIED])
+            .orderByRaw('random()')
             .first()
         if (!candidate) return undefined
         await db(TABLE_CALENDAR)
