@@ -51,7 +51,7 @@ const kwirthBackGlobalsPlugin = {
         const backGlobals = {
             '@kwirthmagnify/kwirth-common': 'global.__kwirth_back__.kwirthCommon',
             '@kwirthmagnify/kwirth-common-back': 'global.__kwirth_back__.kwirthCommonBack',
-            // The SQL service is the core's: one pool configuration for every plugin, never bundled (as IRIA Demo, Specula).
+            // The SQL service is the core's: one pool configuration for every plugin, never bundled.
             '@kwirthmagnify/kwirth-common-sql': 'global.__kwirth_back__.kwirthCommonSql',
             '@kwirthmagnify/kwirth-common-sql/back': 'global.__kwirth_back__.kwirthCommonSql',
             // The core's express: the back is loaded from a temporary folder, where require('express') finds nothing.

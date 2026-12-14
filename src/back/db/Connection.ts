@@ -1,4 +1,4 @@
-// Wordmaster's SQL connection through common-sql, the core's shared relational storage (as IRIA Demo's, Specula's).
+// Wordmaster's SQL connection through common-sql, the core's shared relational storage.
 // - The core configures the SQL server at startup (env KWIRTH_SQL_*). Tests call common-sql's configure().
 // - Per-consumer isolation: physical DB '<prefix>wordmaster'. Tests use a throwaway consumerId
 //   (env WORDMASTER_DB_CONSUMER) so they never touch real data.
