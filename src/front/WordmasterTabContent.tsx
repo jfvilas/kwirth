@@ -7,7 +7,7 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as
 import { WordmasterTile } from './icons'
 import { EStatsPeriod, EWordmasterTab, IWordmasterData } from './WordmasterData'
 import { useStandardTable } from './useStandardTable'
-import { API_DOCS, API_V1, EDleStatus, ERoomStatus, EWordmasterCommand, IRoomSummary, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
+import { API_DOCS, API_V1, ERoomStatus, EWordmasterCommand, IRoomSummary, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
 import { addDays, daysBetween, gameNumber, isValidDate } from '../common/Days'
 import { normalizeWord } from '../common/Engine'
 import { settingsProblem } from '../common/Settings'
@@ -18,16 +18,8 @@ const MAX_STATS_DAYS = 366              // the back refuses a longer range
 const SEARCH_DELAY_MS = 300             // the search runs in the back: it waits for the user to stop typing
 const SETTINGS_WIDTH = 600              // the settings dialog's content: fixed, no field or warning makes it jump
 const SETTINGS_HEIGHT = 720
-const DLE_POLL_MS = 10000               // the checker's state while it runs
 
 const cellText = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-
-const DLE_LABELS: Record<EDleStatus, string> = {
-    [EDleStatus.PENDING]: 'Pending',
-    [EDleStatus.VERIFIED]: 'Verified',
-    [EDleStatus.MISSING]: 'Missing',
-    [EDleStatus.UNKNOWN]: 'Unknown'
-}
 
 const PERIOD_LABEL: Record<EStatsPeriod, string> = {
     [EStatsPeriod.LAST_7_DAYS]: 'Last 7 days',
@@ -191,18 +183,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
         return rows
     }, [data?.calendar, data?.today, data?.settings])
 
-    const words = useStandardTable<IWordmasterWord>(data?.words ?? [], w => [w.display, w.word], 'display', { display: 200, word: 200, isSolution: 120, dleStatus: 120 }, 'wordmaster-words')
-    const dleSummary = data?.dle
-        ? Object.values(EDleStatus).map(s => `${data.dle?.counts[s] ?? 0} ${DLE_LABELS[s].toLowerCase()}`).join(' · ')
-        : '—'
-
-    // While the checker runs, its state is asked for now and then (the counts move one word every few seconds).
-    useEffect(() => {
-        if (!data?.started || !instanceId || !data.dle?.running) return
-        const timer = setInterval(() => sendCommand(EWordmasterCommand.GET_DLE), DLE_POLL_MS)
-        return () => clearInterval(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [instanceId, data?.dle?.running])
+    const words = useStandardTable<IWordmasterWord>(data?.words ?? [], w => [w.display, w.word], 'display', { display: 200, word: 200, isSolution: 120 }, 'wordmaster-words')
     const rooms = useStandardTable<IRoomSummary>(data?.rooms ?? [], r => [r.hostName, r.code ?? '', r.status, r.token], 'createdAt',
         { createdAt: 170, hostName: 160, status: 110, playing: 100, players: 90, matches: 100, code: 100, lastActivityAt: 170 }, 'wordmaster-rooms', undefined, 'desc')
     const calendar = useStandardTable<ICalendarDay>(calendarRows, d => [d.date, String(d.number), d.display], 'date', { date: 140, number: 100, display: 200, pinned: 120 }, 'wordmaster-calendar', undefined, 'desc')
@@ -318,27 +299,16 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                 detail={`${data.counts?.words ?? 0} words, ${data.counts?.solutions ?? 0} solutions`}>
                 <FormControlLabel sx={{ ml: 0 }} control={<Switch size='small' checked={data.solutionsOnly} onChange={(_e, v) => { data.solutionsOnly = v; setPage(0); setRepaint(n => n + 1) }} />} label='Solutions only' />
             </TableToolbar>
-            {/* F5: how the DLE check of the solutions goes; the calendar never draws a word the DLE denies */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1 }} data-testid='wordmaster-dle'>
-                <Typography variant='body2' sx={{ color: 'text.secondary' }}>DLE check:</Typography>
-                <Typography variant='body2' data-testid='wordmaster-dle-counts'>{dleSummary}</Typography>
-                <Typography variant='body2' sx={{ flex: 1, color: data.dle?.lastError ? 'warning.main' : 'text.secondary' }} noWrap data-testid='wordmaster-dle-state'>
-                    {data.settings?.dleCheckEnabled === false ? '· switched off in the settings' : data.dle?.running ? '· running' : data.dle?.lastError ? `· paused: ${data.dle.lastError}` : '· idle'}
-                </Typography>
-                <Button size='small' startIcon={<Refresh />} disabled={!canWrite || data.dle?.running || data.settings?.dleCheckEnabled === false}
-                    onClick={() => sendCommand(EWordmasterCommand.CHECK_DLE, {}, true)} data-testid='wordmaster-dle-check'>Check again</Button>
-            </Box>
             <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, mr: 1 }}>
                 <Table size='small' stickyHeader data-testid='wordmaster-words' sx={{ tableLayout: 'fixed', width: '100%' }}>
                     <TableHead><TableRow>
                         {words.header('display', 'Word')}
                         {words.header('word', 'Normalized')}
                         {words.header('isSolution', 'Solution')}
-                        {words.header('dleStatus', 'DLE')}
                         <TableCell sx={{ width: 80 }} align='right'>Actions</TableCell>
                     </TableRow></TableHead>
                     <TableBody>
-                        {words.shown.length === 0 ? empty(5,data.wordsTotal === 0 && !data.search ? 'The dictionary is empty: import a word list.' : 'No word matches the search.')
+                        {words.shown.length === 0 ? empty(4, data.wordsTotal === 0 && !data.search ? 'The dictionary is empty: import a word list.' : 'No word matches the search.')
                             : words.shown.map(w => (
                                 <TableRow key={w.word} hover data-testid={`wordmaster-word-${w.word}`}>
                                     <TableCell sx={cellText}>{w.display}</TableCell>
@@ -346,10 +316,6 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                                     <TableCell sx={{ py: 0 }}>
                                         <Checkbox size='small' checked={w.isSolution} disabled={!canWrite} data-testid={`wordmaster-solution-${w.word}`}
                                             onChange={(_e, v) => sendCommand(EWordmasterCommand.SET_SOLUTION, { word: w.word, asSolutions: v }, true)} />
-                                    </TableCell>
-                                    <TableCell sx={{ ...cellText, color: w.dleStatus === EDleStatus.MISSING ? 'error.main' : w.dleStatus === EDleStatus.VERIFIED ? 'success.main' : 'text.secondary' }}
-                                        data-testid={`wordmaster-dle-${w.word}`}>
-                                        {w.isSolution ? DLE_LABELS[w.dleStatus ?? EDleStatus.PENDING] : ''}
                                     </TableCell>
                                     <TableCell align='right' sx={{ py: 0 }}>
                                         <Tooltip title='Delete'><span>
@@ -632,8 +598,6 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                         slotProps={{ inputLabel: { shrink: true }, formHelperText: { sx: { color: startDateChanged ? 'warning.main' : undefined } } }} data-testid='wordmaster-settings-start' />
                     <TextField size='small' type='number' label='Requests per minute per player' value={form?.rateLimitPerMinute ?? ''}
                         onChange={e => setField({ rateLimitPerMinute: Number(e.target.value) })} helperText='Above it, the API answers 429 for the rest of the minute' data-testid='wordmaster-settings-ratelimit' />
-                    <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.dleCheckEnabled ?? false} onChange={(_e, v) => setField({ dleCheckEnabled: v })} data-testid='wordmaster-settings-dle' />}
-                        label='Check the solutions against the DLE (dle.rae.es), one every few seconds' />
                     <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.partyEnabled ?? false} onChange={(_e, v) => setField({ partyEnabled: v })} data-testid='wordmaster-settings-party' />}
                         label='Party rooms (players create rooms and play in turns)' />
                     <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
