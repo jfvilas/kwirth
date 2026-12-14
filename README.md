@@ -58,7 +58,7 @@ live, with the standings after every round.
 
 | Tab | What you do |
 |---|---|
-| Dictionary | Search, import, export, delete; mark a word as a solution (the calendar only draws solutions). The DLE line checks the solutions against the RAE dictionary in the background (see below) |
+| Dictionary | Search, import, export, delete; mark a word as a solution (the calendar only draws solutions) |
 | Calendar | The past and the next 30 days. A day's word is drawn at random on its first visit and never repeats; you may fix the word of a future day |
 | Statistics | Games started, finished and won per day, and how many tries the winners needed, for a period you choose |
 | Rooms | The party rooms (open first), whether a match is being played; close one |
@@ -74,21 +74,11 @@ Two scopes govern it: `wordmaster$view` (look) and `wordmaster$admin` (change). 
 | Time zone (IANA) | `Europe/Madrid` | When the day changes for every player. Changing it may end today's game early |
 | Date of game #1 | first run | The game numbers count from this day. Changing it renumbers every game |
 | Requests per minute per player | 60 | Above it, the API answers 429 for the rest of the minute (per client IP) |
-| Check the solutions against the DLE | on | One request every few seconds to `dle.rae.es` |
 | Party rooms | on | Whether players may create rooms |
 | Players per room | 20 | |
 | Rooms per player a day | 3 | Per client IP, counted in memory (no IP is stored) |
 | Open rooms at a time | 50 | |
 | Days a closed room is kept | 30 | Then the room and everything in it is deleted |
-
-### The DLE check
-
-The plugin can ask the RAE dictionary (`dle.rae.es`) about each solution, so that a day never gets a word the
-dictionary does not have. A word the DLE denies is never drawn; the confirmed ones are drawn first.
-
-⚠️ The DLE is behind a bot protection that answers **403** to automated requests. The check then **pauses** and
-says so in the console (*Check again* resumes it). The game does not stop: while no word is confirmed, the calendar
-draws from the unchecked solutions.
 
 ## Party rooms
 

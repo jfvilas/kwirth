@@ -399,6 +399,9 @@ actividad. Fases propuestas:
 
 ## Estado
 
+**2026-12-14 — 0.1.1: fuera el comprobador del DLE** (usuario; P5 cerrada abajo). Harness 108/108 (salen los 5
+tests del comprobador), cobertura 94,6 % · 91,15 % · 88,6 %.
+
 **2026-12-14 — F7 hecha: publicada `@jfvilas/kwirth-plugin-wordmaster` 0.1.0** (usuario: «el juego es 100%
 funcional, así que cl9 y bbpm» = QA dada y autorización de publicar).
 - CL9: harness 113/113 (cobertura 94,77 % líneas · 91,27 % ramas · 89,01 % funciones), e2e 16/16,
@@ -527,7 +530,11 @@ días al 100 %, total 97 %).
 - D15 (enlace a la RAE) obliga a que `words` guarde la forma original además de la normalizada: entra en F2.
   D16 (cabeceras anti-iframe) entra en F3.
 - PRD P3 (cómo se gana en cada modo de juego). Solo afecta a F6.
-- **P5 (pregunta para el usuario) — el DLE bloquea a los servidores.** `dle.rae.es` contesta **403 de Cloudflare
+- ~~**P5**~~ — **cerrada el 2026-12-14: opción (c), comprobador quitado en 0.1.1** (usuario: «de qué sirve
+  tenerlo?»). Fuera `Dle.ts`, `EDleStatus`/`IDleState`, `GET_DLE`/`CHECK_DLE`, el ajuste `dleCheckEnabled`, la
+  línea y la columna de la consola y las columnas `dle_status`/`dle_checked_at` de una BD nueva. El sorteo es al
+  azar entre las soluciones. Una BD de 0.1.0 conserva esas dos columnas sin uso (sin migraciones).
+- ~~P5 (pregunta original) — el DLE bloquea a los servidores.~~ `dle.rae.es` contesta **403 de Cloudflare
   («Just a moment...»)** a cualquier petición que no sea un navegador: el comprobador no puede verificar nada.
   Lo programado: un 403/429/desafío es `UNKNOWN`, nunca `MISSING`; el comprobador **se para**, dice por qué en la
   consola y espera a «Check again». El sorteo **nunca** elige `missing`, prefiere `verified` y, si no queda ninguna,
