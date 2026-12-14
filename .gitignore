@@ -10,5 +10,8 @@ build/
 **/e2e/node_modules/
 **/e2e/test-results/
 **/e2e/playwright-report/
+# the same, when Playwright is run from an extension's root
+**/test-results/
+**/playwright-report/
 **/e2e/.creds.json
 **/e2e/*.png
