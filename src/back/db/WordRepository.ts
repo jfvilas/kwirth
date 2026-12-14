@@ -1,4 +1,4 @@
-import { EDleStatus, IWordmasterWord } from '../../common/WordmasterTypes'
+import { IWordmasterWord } from '../../common/WordmasterTypes'
 import { IDrawnWord } from '../party/RoomEngine'
 import { getDb } from './Connection'
 import { TABLE_CALENDAR, TABLE_WORDS } from './Schema'
@@ -12,7 +12,7 @@ import { TABLE_CALENDAR, TABLE_WORDS } from './Schema'
 const CHUNK = 1000
 
 // A stored word as IWordmasterWord.
-const WORD_COLUMNS = { word: 'word', display: 'display', isSolution: 'is_solution', dleStatus: 'dle_status' }
+const WORD_COLUMNS = { word: 'word', display: 'display', isSolution: 'is_solution' }
 
 // Adds or updates words. A word already there keeps the solution mark it had unless the new one says it is a
 // solution: loading the "valid guesses" list after the "solutions" one must not demote them.
@@ -81,38 +81,10 @@ export const countWords = async (): Promise<{ words: number, solutions: number }
     return { words: Number(row?.words ?? 0), solutions: Number(row?.solutions ?? 0) }
 }
 
-// ── F5: the DLE check of the solutions ──────────────────────────────────────────────────────────────
-
-// How many solutions are in each state (every state present, at zero if none).
-export const dleCounts = async (): Promise<Record<EDleStatus, number>> => {
-    const rows: { status: string, n: string | number }[] = await getDb()(TABLE_WORDS)
-        .select({ status: 'dle_status' })
-        .count({ n: '*' })
-        .where('is_solution', true)
-        .groupBy('dle_status')
-    const counts: Record<EDleStatus, number> = { [EDleStatus.PENDING]: 0, [EDleStatus.VERIFIED]: 0, [EDleStatus.MISSING]: 0, [EDleStatus.UNKNOWN]: 0 }
-    for (const row of rows) {
-        if (Object.values(EDleStatus).includes(row.status as EDleStatus)) counts[row.status as EDleStatus] = Number(row.n)
-    }
-    return counts
-}
-
-// The next solution to ask the DLE about, alphabetical so that a restart goes on where it was.
-export const nextPendingSolution = async (): Promise<IWordmasterWord | undefined> =>
-    getDb()(TABLE_WORDS).select(WORD_COLUMNS).where({ is_solution: true, dle_status: EDleStatus.PENDING }).orderBy('word').first()
-
-export const setDleStatus = async (word: string, status: EDleStatus, now: Date = new Date()): Promise<void> => {
-    await getDb()(TABLE_WORDS).where({ word }).update({ dle_status: status, dle_checked_at: now.toISOString() })
-}
-
-// The words the DLE could not be asked about go back to the queue. How many.
-export const requeueUnknown = async (): Promise<number> =>
-    getDb()(TABLE_WORDS).where({ dle_status: EDleStatus.UNKNOWN }).update({ dle_status: EDleStatus.PENDING })
-
 /*
-    F6b: the words of a party match's rounds, as the day's draw takes them (D17): solutions the DLE did not say are
-    missing, the verified first, never one of the calendar (a match never spoils a day) nor one in 'exclude' (the
-    room's words already played). All different; fewer than asked if the dictionary has no more.
+    F6b: the words of a party match's rounds, as the day's draw takes them: solutions at random, never one of the
+    calendar (a match never spoils a day) nor one in 'exclude' (the room's words already played). All different;
+    fewer than asked if the dictionary has no more.
 */
 export const drawPartyWords = async (count: number, exclude: string[]): Promise<IDrawnWord[]> => {
     if (count <= 0) return []
@@ -120,9 +92,8 @@ export const drawPartyWords = async (count: number, exclude: string[]): Promise<
     return db(TABLE_WORDS)
         .select('word', 'display')
         .where('is_solution', true)
-        .whereNot('dle_status', EDleStatus.MISSING)
         .whereNotIn('word', db(TABLE_CALENDAR).select('word'))
         .whereNotIn('word', exclude)
-        .orderByRaw('(dle_status = ?) desc, random()', [EDleStatus.VERIFIED])
+        .orderByRaw('random()')
         .limit(count)
 }
