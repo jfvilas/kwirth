@@ -241,6 +241,12 @@ Convive con la palabra del día, que no cambia.
 > juegan **partidas**, una detrás de otra. Cinco modos (D20), rondas que elige el anfitrión, puntos por partida.
 > Cambian el flujo, RF20, RF21, RF23–RF27, D19–D21 y D24; desaparecen *A la vez* y *Tiempo limitado* (ventana).
 
+> **Revisado el 2026-12-14 (usuario): rondas por modo.** El anfitrión elige cuántas rondas de cada modo y se
+> juegan por bloques, sin rotar; en Reducción progresiva marca qué rondas (6, 5, 4, 3, 2 intentos) se juegan.
+> Configurado y lanzado, el match se juega entero sin volver a configurar nada; al acabar puede configurar otro.
+> El anfitrión **puede lanzarlo solo**, sin nadie más en la sala; *Tu palabra* solo se habilita con **dos
+> jugadores o más**. Cambian el flujo (4, 5), RF20b y D20.
+
 ### Flujo
 
 1. El anfitrión crea la sala en la página pública con su nombre visible. Wordmaster le devuelve el **token** y un
@@ -248,10 +254,12 @@ Convive con la palabra del día, que no cambia.
 2. El anfitrión lo comparte como quiera: el código, el token o la **URL** `<página pública>?room=<token>`.
 3. Cada invitado entra con el código o la URL y elige su nombre visible. **Se puede entrar siempre**: quien entra
    con una partida en marcha juega desde la siguiente.
-4. Cuando lo ve oportuno, el anfitrión **configura una partida** (modos que entran, número de rondas, tiempos) y
-   la **lanza**. Juegan los que están en la sala en ese momento.
-5. Se juega todo lo configurado: las rondas rotan por los modos marcados. Al acabar cada ronda se ve la
-   **clasificación** durante una pausa fija y la siguiente ronda empieza sola.
+4. Cuando lo ve oportuno, el anfitrión **configura una partida**: cuántas rondas de cada modo (Base, Menos
+   intentos, Más rápido y Tu palabra; en Reducción progresiva, qué rondas de 6, 5, 4, 3 y 2 intentos) y los
+   tiempos. Luego la **lanza**. Juegan los que están en la sala en ese momento.
+5. Se juega todo lo configurado **hasta el final, sin volver a configurar nada**: las rondas van por bloques, un
+   bloque por modo, en el orden de la tabla de D20. Al acabar cada ronda se ve la **clasificación** durante una
+   pausa fija y la siguiente ronda empieza sola.
 6. Al acabar la última ronda, la **clasificación final**. La sala sigue abierta: el anfitrión puede lanzar otra
    partida (con la configuración anterior ya puesta). La sala guarda el **historial** de partidas.
 
@@ -260,7 +268,9 @@ Convive con la palabra del día, que no cambia.
 - **RF20** Crear sala desde la página pública con el nombre visible del anfitrión. Al crearla se genera su
   **token** y su código corto, que la página muestra con dos acciones: copiar y compartir la URL
   (`?room=<token>`; en el móvil, la hoja de compartir del sistema).
-- **RF20b** Configurar y lanzar una partida (solo el anfitrión): modos (D20, al menos uno), rondas (1–50),
+- **RF20b** Configurar y lanzar una partida (solo el anfitrión): rondas de cada modo (D20; 0 lo deja fuera; en
+  Reducción progresiva, las rondas de 6, 5, 4, 3 y 2 intentos que marque; de 1 a 50 rondas en total; se puede
+  lanzar con el anfitrión solo, pero las rondas de *Tu palabra* piden dos jugadores al menos),
   tiempo de juego por ronda (30 s–1 h, por defecto 3 min), tiempo para proponer (15 s–1 h, por defecto 60 s) y
   pausa entre rondas (3–120 s, por defecto 10 s). El anfitrión puede **parar** la partida en curso.
 - **RF21** Entrar en una sala: con el código, el token o la URL con `?room=<token>`, que lo deja puesto. El
@@ -288,16 +298,17 @@ Convive con la palabra del día, que no cambia.
   tiempo para proponer (por defecto **60 s**). Escribe la palabra **sin sugerencias del diccionario**; la
   plataforma la valida (intento válido de 5 letras). Si no propone a tiempo, **pierde su turno, no juega la
   siguiente ronda que se juegue** y propone el siguiente del orden.
-- **D20 — Cinco modos de juego** (usuario, 2026-12-13). El anfitrión marca los que entran en la partida y el
-  número de rondas; las rondas rotan por los marcados en el orden de la tabla. Todas las rondas son en directo y
-  acaban cuando todos han terminado o se agota el tiempo de juego.
+- **D20 — Cinco modos de juego** (usuario, 2026-12-13; **rondas por modo** desde el 2026-12-14). El anfitrión
+  elige cuántas rondas de cada modo; se juegan **por bloques en el orden de la tabla** (primero todas las de Base,
+  luego las de Menos intentos…). Todas las rondas son en directo y acaban cuando todos han terminado o se agota
+  el tiempo de juego.
 
   | # | Modo | Palabra | Intentos | Puntos |
   |---|------|---------|----------|--------|
   | 1 | **Base** | la sortea la plataforma | 6 | fijos: N a cada acertante |
   | 2 | **Menos intentos** | la sortea la plataforma | 6 | por puestos, según intentos |
   | 3 | **Más rápido** | la sortea la plataforma | 6 | por puestos, solo por tiempo (la ronda espera a todos) |
-  | 4 | **Reducción progresiva** | la sortea la plataforma | 6, 5, 4, 3, 2 cada vez que sale el modo en la partida; luego 2 | por puestos, según intentos |
+  | 4 | **Reducción progresiva** | la sortea la plataforma | una ronda por cada número que marque el anfitrión entre 6, 5, 4, 3 y 2, de más a menos | por puestos, según intentos |
   | 5 | **Tu palabra** | la propone un participante por turno (D19) | 6 | por puestos, según intentos |
 
   Puntos por puestos: 1.º = N, 2.º = N−1… (N = jugadores de la ronda); quien falla, 0; los empates **comparten

@@ -386,6 +386,16 @@ Sustituye a la sala de F6 (PRD §11 rediseñado: flujo, RF20b, D19–D21, D27). 
 
 ## Estado
 
+**2026-12-14 — UX de la party y del tablero (usuario). Pendiente de tu QA; sigue PARADA EN EL GATE de F7.**
+- **Rondas por modo** (PRD §11, revisión del 2026-12-14): `IMatchConfig` pasa a `rounds: Record<EPartyMode, number>`
+  + `shrinking: number[]` (validado). Se juegan por bloques en el orden de la tabla; Reducción progresiva = las
+  rondas de 6/5/4/3/2 intentos que marque el anfitrión. El set-up: un − n + por modo y las fichas de intentos;
+  durante el match, «Round x of y · modo» y en la pausa la ronda que viene.
+- **El anfitrión puede jugar solo**; *Your word* solo con dos jugadores o más (back y pantalla).
+- **Tocar una celda** de la fila que se escribe pone ahí el cursor (juego del día y party); las flechas lo mueven.
+- En dev se borraron las 13 salas guardadas (llevaban la config con el formato anterior; sin migraciones).
+- 112 tests unitarios y e2e de party 4/4 en verde.
+
 **2026-12-13 — F6b hecha (sala y partidas, cinco modos). Pendiente de tu QA; sigue PARADA EN EL GATE de F7.**
 103 tests unitarios en verde (`party.test.ts`: motor puro — los cinco modos, puntos por puestos y empates,
 reducción progresiva 6→2, turnos de propuesta y turno perdido, pausa y ronda siguiente, entrar a mitad de partida,
@@ -396,7 +406,8 @@ Decisiones mías (revísalas):
 - **N** en los puntos = jugadores de la ronda (sin el que propone ni los sentados fuera); en Base, N a cada
   acertante.
 - **Más rápido**: el tiempo cuenta desde que se abre la ronda hasta el acierto, al ms; la ronda espera a todos.
-- **Reducción progresiva**: los intentos bajan cada vez que sale el modo **en la partida** (no en la sala).
+- ~~**Reducción progresiva**: los intentos bajan cada vez que sale el modo **en la partida**~~ — sustituido el
+  2026-12-14: el anfitrión marca qué rondas (6, 5, 4, 3, 2 intentos) se juegan.
 - Se sortean **todas** las palabras de la partida al lanzarla (fuera del bloqueo de la sala); si el diccionario
   no tiene bastantes, el lanzamiento se rechaza.
 - El e2e sube a mano el límite de peticiones y de salas por día y los devuelve al final (comprobado: 60 y 3).
