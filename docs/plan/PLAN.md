@@ -379,7 +379,7 @@ Sustituye a la sala de F6 (PRD §11 rediseñado: flujo, RF20b, D19–D21, D27). 
 - Consola: columnas Status / Match / Matches, acción **Close**.
 - **Hecho**: 103 tests unitarios y **e2e 15/15** en verde.
 
-### F7 — Publicación
+### F7 — Publicación — ✅ hecha (0.1.0, 2026-12-14)
 - README (qué es, cómo exponer la ruta, API con ejemplos `curl`), guía en `docs/`, icono SVG propio.
 - Publicar `@jfvilas/kwirth-plugin-wordmaster`, añadir su entrada al `manifest.json` raíz de jfvilas/kwirth, crear
   el tag y subir con subtree.
@@ -398,6 +398,14 @@ actividad. Fases propuestas:
   producto y otra sesión.
 
 ## Estado
+
+**2026-12-14 — F7 hecha: publicada `@jfvilas/kwirth-plugin-wordmaster` 0.1.0** (usuario: «el juego es 100%
+funcional, así que cl9 y bbpm» = QA dada y autorización de publicar).
+- CL9: harness 113/113 (cobertura 94,77 % líneas · 91,27 % ramas · 89,01 % funciones), e2e 16/16,
+  `docs/qa/test-metrics-history.md` + sus dos gráficas, README al día (rondas por modo, juego en solitario,
+  *Your rooms* y `leave`, Your word puntúa como Base, tocar una casilla) con tres capturas en `docs/screenshots/`.
+- Tag `plugin/wordmaster@0.1.0`, subtree en jfvilas/kwirth y entrada en su `manifest.json`.
+- Lo siguiente es V2.1 (jugadores y cuentas), arriba en el backlog.
 
 **2026-12-14 — UX de la party y del tablero (usuario). Pendiente de tu QA; sigue PARADA EN EL GATE de F7.**
 - **Rondas por modo** (PRD §11, revisión del 2026-12-14): `IMatchConfig` pasa a `rounds: Record<EPartyMode, number>`
