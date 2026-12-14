@@ -178,13 +178,18 @@ export const openApiFor = (serverUrl: string) => ({
             },
             MatchConfig: {
                 type: 'object',
-                required: ['modes', 'rounds'],
+                required: ['rounds'],
+                description: `Played in blocks, one per mode, in the order of the modes; 1 to ${MAX_ROUNDS} rounds in all`,
                 properties: {
-                    modes: {
-                        type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: Object.values(EPartyMode) },
-                        description: 'The rounds rotate through them, in this enum\'s order'
+                    rounds: {
+                        type: 'object',
+                        properties: Object.fromEntries(Object.values(EPartyMode).map(m => [m, { type: 'integer', minimum: 0, maximum: MAX_ROUNDS }])),
+                        description: `The rounds of each mode; missing or 0 leaves it out. '${EPartyMode.SHRINKING}' is ignored: see shrinking`
                     },
-                    rounds: { type: 'integer', minimum: 1, maximum: MAX_ROUNDS },
+                    shrinking: {
+                        type: 'array', uniqueItems: true, items: { type: 'integer', enum: [6, 5, 4, 3, 2] },
+                        description: 'The shrinking rounds: the tries of each, played from more to fewer'
+                    },
                     playSeconds: { type: 'integer', description: 'Each round\'s max time: 180 by default' },
                     proposeSeconds: { type: 'integer', description: 'PROPOSED rounds: the time to give the word, 60 by default' },
                     pauseSeconds: { type: 'integer', description: 'The standings between rounds: 10 by default' }

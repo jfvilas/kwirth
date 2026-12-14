@@ -88,7 +88,7 @@ export const ROOMS = '/rooms'                   // under API_V1
 export const PLAYER_HEADER = 'x-wordmaster-player'  // the player's id; the SSE stream takes it as ?player=
 
 /*
-    The ways a round is played and scored. A match rotates through the ones its host chose, in this order. Every
+    The ways a round is played and scored. A match plays the rounds of each one its host chose, in this order. Every
     round is live: it ends when everybody finished or its time is over. Points by place (1st = N, 2nd = N-1…; N = the
     players of the round), a failure 0, ties share the place; BASE gives N to every winner.
 */
@@ -96,7 +96,7 @@ export enum EPartyMode {
     BASE = 'base',                  // fixed: N to everyone who wins in time
     FEWEST = 'fewest',              // places by tries
     FASTEST = 'fastest',            // places by time only; the round waits for everybody
-    SHRINKING = 'shrinking',        // places by tries; 6, 5, 4, 3, 2 tries each time it comes up
+    SHRINKING = 'shrinking',        // places by tries; its rounds with 6..2 tries, the ones the host chose
     PROPOSED = 'proposed'           // a player writes the word (checked, no suggestions); places by tries
 }
 
@@ -133,10 +133,15 @@ export interface ICreateRoomRequest {
     name: string                    // the host's visible name
 }
 
-// POST /rooms/:token/matches (the host): set up and launched at once
+/*
+    POST /rooms/:token/matches (the host): set up and launched at once, then played to the end. The rounds go in
+    blocks, one per mode, in the enum's order; 1..50 rounds in all.
+*/
 export interface IMatchConfig {
-    modes: EPartyMode[]             // ≥1, no repeats; the rounds rotate through them in the enum's order
-    rounds: number                  // 1..50
+    // rounds of each mode but SHRINKING, played in blocks in the enum's order; 0 leaves it out
+    rounds: Record<EPartyMode, number>      // SHRINKING ignored
+    // SHRINKING: the tries of each of its rounds, from {6,5,4,3,2}, none twice, played from more to fewer
+    shrinking: number[]
     playSeconds?: number            // each round's max time: 180 by default
     proposeSeconds?: number         // PROPOSED rounds: 60 by default
     pauseSeconds?: number           // the standings between rounds: 10 by default

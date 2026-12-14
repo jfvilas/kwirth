@@ -11,7 +11,7 @@ import { raeUrl, scoreGuess } from '../../common/Engine'
     it; the ticker calls advance() when a deadline passes.
 
     A room stays OPEN: players join whenever, and its host launches matches one after the other. A match is
-    played by who was in the room at its launch: its rounds rotate through the modes it was set up with, each round
+    played by who was in the room at its launch: its rounds go in blocks, one per mode it was set up with, each round
     is live (it ends when everybody finished or its time is over), and between rounds the standings are shown for a
     pause, after which the next round starts by itself.
 
@@ -104,7 +104,6 @@ export const DEFAULT_PROPOSE_SECONDS = 60
 export const DEFAULT_PAUSE_SECONDS = 10
 export const IDLE_HOURS = 24                // an open room with no match for a day closes
 export const MAX_ROUNDS = 50
-export const MIN_SHRINKING_ATTEMPTS = 2
 const PLAY_RANGE: [number, number] = [30, 3600]
 const PROPOSE_RANGE: [number, number] = [15, 3600]
 const PAUSE_RANGE: [number, number] = [3, 120]
@@ -128,29 +127,45 @@ export const cleanName = (raw: unknown): string => {
 
 const MODE_ORDER = Object.values(EPartyMode)
 
-// A match's set-up, checked, with its defaults filled in and its modes in the order they rotate.
+// The tries of each SHRINKING round: more to fewer.
+const SHRINKING_TRIES = [6, 5, 4, 3, 2]
+
+// The rounds of a mode, checked: a whole number from 0 (missing is 0).
+const roundsOfMode = (value: unknown, mode: EPartyMode): number => inRange(value, 0, [0, MAX_ROUNDS], `The rounds of ${mode}`)
+
+/*
+    A match's set-up, checked, with its defaults filled in: the rounds of each mode (SHRINKING's, as many as its tries)
+    and SHRINKING's tries from more to fewer.
+*/
 export const matchConfig = (raw: unknown): Required<IMatchConfig> => {
     const config = (raw ?? {}) as Partial<Record<keyof IMatchConfig, unknown>>
-    const modes = Array.isArray(config.modes) ? config.modes : []
-    if (!modes.length || modes.some(m => !MODE_ORDER.includes(m as EPartyMode)) || new Set(modes).size !== modes.length) {
-        refuse(400, EApiError.BAD_REQUEST, `The modes: one or more of ${MODE_ORDER.join(', ')}, none twice`)
+    const given = (typeof config.rounds === 'object' && config.rounds !== null ? config.rounds : {}) as Partial<Record<EPartyMode, unknown>>
+    const shrinking = config.shrinking === undefined ? [] : config.shrinking
+    if (!Array.isArray(shrinking) || shrinking.some(t => !SHRINKING_TRIES.includes(t as number)) || new Set(shrinking).size !== shrinking.length) {
+        refuse(400, EApiError.BAD_REQUEST, `The shrinking rounds: their tries, from ${SHRINKING_TRIES.join(', ')}, none twice`)
     }
-    if (config.rounds === undefined) refuse(400, EApiError.BAD_REQUEST, `The rounds: a whole number between 1 and ${MAX_ROUNDS}`)
+    const tries = SHRINKING_TRIES.filter(t => (shrinking as number[]).includes(t))
+    const rounds = {} as Record<EPartyMode, number>
+    for (const mode of MODE_ORDER) rounds[mode] = mode === EPartyMode.SHRINKING ? tries.length : roundsOfMode(given[mode], mode)
+    const total = MODE_ORDER.reduce((sum, mode) => sum + rounds[mode], 0)
+    if (total < 1 || total > MAX_ROUNDS) refuse(400, EApiError.BAD_REQUEST, `The rounds: from 1 to ${MAX_ROUNDS} in all`)
     return {
-        modes: MODE_ORDER.filter(m => modes.includes(m)),
-        rounds: inRange(config.rounds, 1, [1, MAX_ROUNDS], 'The rounds'),
+        rounds,
+        shrinking: tries,
         playSeconds: inRange(config.playSeconds, DEFAULT_PLAY_SECONDS, PLAY_RANGE, 'The time of a round (seconds)'),
         proposeSeconds: inRange(config.proposeSeconds, DEFAULT_PROPOSE_SECONDS, PROPOSE_RANGE, 'The time to propose (seconds)'),
         pauseSeconds: inRange(config.pauseSeconds, DEFAULT_PAUSE_SECONDS, PAUSE_RANGE, 'The pause between rounds (seconds)')
     }
 }
 
-// The mode of each round, 0-based: the chosen modes in turn.
-const modeOfRound = (config: Required<IMatchConfig>, index: number): EPartyMode => config.modes[index % config.modes.length]
+// The match's rounds in order (their mode and tries): a block per mode, in the enum's order; SHRINKING's with the tries chosen.
+export const roundPlan = (config: Required<IMatchConfig>): Pick<IStoredRound, 'mode' | 'maxAttempts'>[] =>
+    MODE_ORDER.flatMap((mode): Pick<IStoredRound, 'mode' | 'maxAttempts'>[] => mode === EPartyMode.SHRINKING
+        ? config.shrinking.map(maxAttempts => ({ mode, maxAttempts }))
+        : Array.from({ length: config.rounds[mode] }, () => ({ mode, maxAttempts: MAX_ATTEMPTS })))
 
 // The rounds whose word the platform draws (all but PROPOSED): how many words a launch needs.
-export const drawnRounds = (config: Required<IMatchConfig>): number =>
-    Array.from({ length: config.rounds }, (_v, i) => modeOfRound(config, i)).filter(m => m !== EPartyMode.PROPOSED).length
+export const drawnRounds = (config: Required<IMatchConfig>): number => roundPlan(config).filter(r => r.mode !== EPartyMode.PROPOSED).length
 
 // ── Creating and joining (RF20–RF22) ──────────────────────────────────────────────────────────────
 
@@ -218,28 +233,19 @@ export const launchMatch = (room: IStoredRoom, playerId: string, config: Require
     requireOpen(room)
     if (playingMatch(room)) refuse(409, EApiError.CONFLICT, 'A match is being played: wait for it to end, or stop it')
     const players = active(room)
-    if (players.length < 2) refuse(409, EApiError.CONFLICT, 'A match needs two players at least')
+    // the host may play alone; Your word needs somebody else to guess the word
+    if (config.rounds[EPartyMode.PROPOSED] > 0 && players.length < 2) refuse(409, EApiError.CONFLICT, 'Your word rounds need two players at least')
     if (words.length < drawnRounds(config)) refuse(409, EApiError.CONFLICT, 'The dictionary has not enough solutions for so many rounds')
     const seats = players.map(p => p.seat)
     const proposers = shuffle(seats)
     let drawn = 0
     let proposed = 0
-    let shrinking = 0
-    const rounds: IStoredRound[] = Array.from({ length: config.rounds }, (_v, i) => {
-        const mode = modeOfRound(config, i)
-        const round: IStoredRound = { number: i + 1, mode, maxAttempts: MAX_ATTEMPTS, status: ERoundStatus.WAITING, sitOut: [], plays: [], points: [] }
-        switch (mode) {
-            case EPartyMode.PROPOSED:
-                round.proposerSeat = proposers[proposed++ % proposers.length]
-                break
-            case EPartyMode.SHRINKING:
-                round.maxAttempts = Math.max(MIN_SHRINKING_ATTEMPTS, MAX_ATTEMPTS - shrinking++)
-                round.word = words[drawn].word
-                round.display = words[drawn++].display
-                break
-            default:
-                round.word = words[drawn].word
-                round.display = words[drawn++].display
+    const rounds: IStoredRound[] = roundPlan(config).map(({ mode, maxAttempts }, i) => {
+        const round: IStoredRound = { number: i + 1, mode, maxAttempts, status: ERoundStatus.WAITING, sitOut: [], plays: [], points: [] }
+        if (mode === EPartyMode.PROPOSED) round.proposerSeat = proposers[proposed++ % proposers.length]
+        else {
+            round.word = words[drawn].word
+            round.display = words[drawn++].display
         }
         return round
     })
