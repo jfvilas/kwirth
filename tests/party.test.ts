@@ -27,8 +27,9 @@ const room3 = (): IStoredRoom => {
     return room
 }
 
+// A match with 'rounds' rounds of each of 'modes' (none SHRINKING: see its own test).
 const launch = (room: IStoredRoom, modes: EPartyMode[], rounds: number, at = T0): void => {
-    launchMatch(room, A, matchConfig({ modes, rounds }), WORDS, at, same)
+    launchMatch(room, A, matchConfig({ rounds: Object.fromEntries(modes.map(m => [m, rounds])) }), WORDS, at, same)
 }
 
 const refusal = (run: () => unknown, error: EApiError, text: RegExp): void => {
@@ -60,45 +61,64 @@ test('create and join: only a name; whenever the room is open; unique names; a f
     assert.equal(viewFor(three, 'd', after(1)).match?.rounds[0].results.some(r => r.seat === 4), false)
 })
 
-test('the set-up: modes in the rotation order, defaults, and what is refused', () => {
-    assert.deepEqual(matchConfig({ modes: [EPartyMode.PROPOSED, EPartyMode.BASE], rounds: 3 }), {
-        modes: [EPartyMode.BASE, EPartyMode.PROPOSED], rounds: 3, playSeconds: 180, proposeSeconds: 60, pauseSeconds: 10
+test('the set-up: rounds per mode, shrinking\'s tries from more to fewer, defaults, and what is refused', () => {
+    assert.deepEqual(matchConfig({ rounds: { [EPartyMode.PROPOSED]: 2, [EPartyMode.BASE]: 3, [EPartyMode.SHRINKING]: 9 }, shrinking: [2, 6, 4] }), {
+        rounds: { [EPartyMode.BASE]: 3, [EPartyMode.FEWEST]: 0, [EPartyMode.FASTEST]: 0, [EPartyMode.SHRINKING]: 3, [EPartyMode.PROPOSED]: 2 },
+        shrinking: [6, 4, 2], playSeconds: 180, proposeSeconds: 60, pauseSeconds: 10
     })
+    // shrinking alone is a match too
+    assert.equal(matchConfig({ rounds: {}, shrinking: [3] }).rounds[EPartyMode.SHRINKING], 1)
     const bad = (raw: unknown, text: RegExp): void => refusal(() => matchConfig(raw), EApiError.BAD_REQUEST, text)
-    bad({ modes: [], rounds: 3 }, /modes/)
-    bad({ modes: ['chess'], rounds: 3 }, /modes/)
-    bad({ modes: [EPartyMode.BASE, EPartyMode.BASE], rounds: 3 }, /none twice/)
-    bad({ modes: [EPartyMode.BASE] }, /rounds/)
-    bad({ modes: [EPartyMode.BASE], rounds: 0 }, /rounds/)
-    bad({ modes: [EPartyMode.BASE], rounds: 51 }, /rounds/)
-    bad({ modes: [EPartyMode.BASE], rounds: 2.5 }, /rounds/)
-    bad({ modes: [EPartyMode.BASE], rounds: 2, playSeconds: 10 }, /time of a round/)
-    bad({ modes: [EPartyMode.BASE], rounds: 2, pauseSeconds: 500 }, /pause/)
-    bad(undefined, /modes/)
+    bad({ rounds: {} }, /1 to 50 in all/)
+    bad({ rounds: { [EPartyMode.BASE]: 0 }, shrinking: [] }, /1 to 50 in all/)
+    bad({ rounds: { [EPartyMode.BASE]: 30, [EPartyMode.FEWEST]: 21 } }, /1 to 50 in all/)
+    bad({ rounds: { [EPartyMode.BASE]: 49 }, shrinking: [6, 5] }, /1 to 50 in all/)
+    bad({ rounds: { [EPartyMode.BASE]: -1 } }, /rounds of base/)
+    bad({ rounds: { [EPartyMode.FEWEST]: 2.5 } }, /rounds of fewest/)
+    bad({ rounds: { [EPartyMode.FASTEST]: '2' } }, /rounds of fastest/)
+    bad({ rounds: { [EPartyMode.BASE]: 1 }, shrinking: [7] }, /shrinking/)
+    bad({ rounds: { [EPartyMode.BASE]: 1 }, shrinking: [1] }, /shrinking/)
+    bad({ rounds: { [EPartyMode.BASE]: 1 }, shrinking: [4, 4] }, /none twice/)
+    bad({ rounds: { [EPartyMode.BASE]: 1 }, shrinking: 4 }, /shrinking/)
+    bad({ rounds: { [EPartyMode.BASE]: 2 }, playSeconds: 10 }, /time of a round/)
+    bad({ rounds: { [EPartyMode.BASE]: 2 }, pauseSeconds: 500 }, /pause/)
+    bad(undefined, /1 to 50 in all/)
     // the platform's words: every round but the PROPOSED ones
-    assert.equal(drawnRounds(matchConfig({ modes: [EPartyMode.BASE, EPartyMode.PROPOSED], rounds: 5 })), 3)
+    assert.equal(drawnRounds(matchConfig({ rounds: { [EPartyMode.BASE]: 3, [EPartyMode.PROPOSED]: 2 }, shrinking: [5, 3] })), 5)
 })
 
-test('launch: only the host, two players, enough words, one match at a time; the rounds rotate', () => {
+test('launch: only the host, alone too (Your word: two players), enough words, one match at a time; the rounds in blocks, in the modes\' order', () => {
     const lonely = newRoom('t', 'C', A, { name: 'Ana' }, T0)
-    refusal(() => launch(lonely, [EPartyMode.BASE], 1), EApiError.CONFLICT, /two players/)
+    refusal(() => launch(lonely, [EPartyMode.BASE, EPartyMode.PROPOSED], 1), EApiError.CONFLICT, /two players/)
+    // alone: the host plays, and the round ends when they finish
+    launch(lonely, [EPartyMode.BASE], 1)
+    assert.deepEqual(lonely.matches[0].seats, [1])
+    guessWord(lonely, A, 1, 'DUQUE', after(5))
+    assert.equal(roundsOf(lonely)[0].status, ERoundStatus.CLOSED)
+    assert.deepEqual(roundsOf(lonely)[0].points, [{ seat: 1, points: 1 }])
+    assert.equal(lonely.matches[0].status, EMatchStatus.FINISHED)
     const room = room3()
-    refusal(() => launchMatch(room, B, matchConfig({ modes: [EPartyMode.BASE], rounds: 1 }), WORDS, T0, same), EApiError.FORBIDDEN, /host/)
-    refusal(() => launchMatch(room, A, matchConfig({ modes: [EPartyMode.BASE], rounds: 9 }), WORDS, T0, same), EApiError.CONFLICT, /enough solutions/)
-    launch(room, [EPartyMode.SHRINKING, EPartyMode.BASE, EPartyMode.PROPOSED, EPartyMode.FASTEST], 9)
+    refusal(() => launchMatch(room, B, matchConfig({ rounds: { [EPartyMode.BASE]: 1 } }), WORDS, T0, same), EApiError.FORBIDDEN, /host/)
+    refusal(() => launchMatch(room, A, matchConfig({ rounds: { [EPartyMode.BASE]: 8 } }), WORDS, T0, same), EApiError.CONFLICT, /enough solutions/)
+    const config = matchConfig({
+        rounds: { [EPartyMode.PROPOSED]: 3, [EPartyMode.FASTEST]: 1, [EPartyMode.BASE]: 2, [EPartyMode.FEWEST]: 1 },
+        shrinking: [3, 5]
+    })
+    launchMatch(room, A, config, WORDS, T0, same)
     const rounds = roundsOf(room)
     assert.deepEqual(rounds.map(r => r.mode), [
-        EPartyMode.BASE, EPartyMode.FASTEST, EPartyMode.SHRINKING, EPartyMode.PROPOSED,
-        EPartyMode.BASE, EPartyMode.FASTEST, EPartyMode.SHRINKING, EPartyMode.PROPOSED, EPartyMode.BASE
+        EPartyMode.BASE, EPartyMode.BASE, EPartyMode.FEWEST, EPartyMode.FASTEST, EPartyMode.SHRINKING, EPartyMode.SHRINKING,
+        EPartyMode.PROPOSED, EPartyMode.PROPOSED, EPartyMode.PROPOSED
     ])
-    assert.deepEqual(rounds.map(r => r.maxAttempts), [6, 6, 6, 6, 6, 6, 5, 6, 6])
-    assert.deepEqual(rounds.map(r => r.proposerSeat), [undefined, undefined, undefined, 1, undefined, undefined, undefined, 2, undefined])
-    assert.deepEqual(rounds.filter(r => r.mode !== EPartyMode.PROPOSED).map(r => r.word), ['DUQUE', 'GATOS', 'PERRO', 'ARBOL', 'LIMON', 'MANGO', 'NUBES'])
+    assert.deepEqual(rounds.map(r => r.number), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    assert.deepEqual(rounds.map(r => r.maxAttempts), [6, 6, 6, 6, 5, 3, 6, 6, 6])
+    assert.deepEqual(rounds.map(r => r.proposerSeat), [undefined, undefined, undefined, undefined, undefined, undefined, 1, 2, 3])
+    assert.deepEqual(rounds.filter(r => r.mode !== EPartyMode.PROPOSED).map(r => r.word), ['DUQUE', 'GATOS', 'PERRO', 'ARBOL', 'LIMON', 'MANGO'])
     // the first round opens at once
     assert.equal(rounds[0].status, ERoundStatus.PLAYING)
     assert.equal(rounds[0].deadline, after(180).toISOString())
     assert.equal(nextDeadline(room), after(180).toISOString())
-    assert.equal(room.lastConfig?.rounds, 9)
+    assert.deepEqual(room.lastConfig, config)
     refusal(() => launch(room, [EPartyMode.BASE], 1), EApiError.CONFLICT, /being played/)
     // D26: nobody sees a word that is not theirs to see, nor any id
     const seen = JSON.stringify(viewFor(room, B, T0))
@@ -106,10 +126,10 @@ test('launch: only the host, two players, enough words, one match at a time; the
     assert.ok(!seen.includes(A) && !seen.includes(C))
 })
 
-test('shrinking: 6, 5, 4, 3, 2 tries, then 2; a player is over at the last one', () => {
+test('shrinking: a round per tries chosen, 6 to 2; a player is over at the last one', () => {
     const room = room3()
-    launchMatch(room, A, matchConfig({ modes: [EPartyMode.SHRINKING], rounds: 7 }), WORDS, T0, same)
-    assert.deepEqual(roundsOf(room).map(r => r.maxAttempts), [6, 5, 4, 3, 2, 2, 2])
+    launchMatch(room, A, matchConfig({ rounds: {}, shrinking: [2, 3, 4, 5, 6] }), WORDS, T0, same)
+    assert.deepEqual(roundsOf(room).map(r => r.maxAttempts), [6, 5, 4, 3, 2])
     const short = roundsOf(room)[4]
     // straight to round 5: rounds 1-4 closed by their deadlines and pauses
     let t = 0

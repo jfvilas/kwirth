@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyStats, newGame, shareText, withFinishedGame } from '../src/public/Player'
-import { letterHints } from '../src/public/Ui'
+import { emptyRow, eraseLetter, letterHints, rowComplete, typeLetter } from '../src/public/Ui'
 import { EHint } from '../src/common/WordmasterTypes'
 import { IStoredGame } from '../src/public/Types'
 
@@ -79,4 +79,34 @@ test('share: the score and the grid, never a letter', () => {
     assert.equal(text, 'Wordmaster #7 3/6\n\n⬛⬛⬛⬛⬛\n🟩🟨🟨⬛⬛\n🟩🟩🟩🟩🟩\n\nhttps://example.org/channel/wordmaster/')
     assert.equal(/DUQUE|ROPAS|DEUDA/i.test(text), false)
     assert.match(shareText({ ...game, won: false }, ''), /^Wordmaster #7 X\/6/)
+})
+
+test('the row being typed: a tile touched takes the next letter; the cursor goes to the next empty tile', () => {
+    const row = emptyRow()
+    let cursor = 0
+    // in order, as ever
+    cursor = typeLetter(row, cursor, 'P')
+    cursor = typeLetter(row, cursor, 'E')
+    assert.deepEqual([row.join(''), cursor], ['PE', 2])
+    // the 4th tile touched: its letter, then the 5th; full after it, the cursor goes back to the empty 3rd
+    cursor = typeLetter(row, 3, 'R')
+    assert.equal(cursor, 4)
+    cursor = typeLetter(row, cursor, 'O')
+    assert.equal(cursor, 2)
+    assert.equal(rowComplete(row), false)
+    cursor = typeLetter(row, cursor, 'R')
+    assert.deepEqual([row.join(''), cursor, rowComplete(row)], ['PERRO', 5, true])
+    // full: no more letters, unless a tile is touched, which is written over
+    assert.equal(typeLetter(row, cursor, 'X'), 5)
+    assert.equal(row.join(''), 'PERRO')
+    cursor = typeLetter(row, 1, 'A')
+    assert.deepEqual([row.join(''), cursor], ['PARRO', 5])
+    // delete: with no cursor, the last letter; on a letter, that one, staying; on an empty tile, the one at its left
+    cursor = eraseLetter(row, cursor)
+    assert.deepEqual([row, cursor], [['P', 'A', 'R', 'R', ''], 4])
+    cursor = eraseLetter(row, 1)
+    assert.deepEqual([row, cursor], [['P', '', 'R', 'R', ''], 1])
+    cursor = eraseLetter(row, cursor)
+    assert.deepEqual([row, cursor], [['', '', 'R', 'R', ''], 0])
+    assert.equal(eraseLetter(row, 0), 0)
 })

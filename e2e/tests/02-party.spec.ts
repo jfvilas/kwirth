@@ -4,8 +4,8 @@ import { E2E_PARTY_WORDS, E2E_PREFIX, openWordmaster } from './helpers'
 /*
     E2E of the party rooms (F6, PRD §11, F6b) and of the game of the day (F3) on the public page, against the running
     dev environment. Three players, each in their own browser context (their own localStorage): the host creates the
-    room, one joins by the shared URL (?room=<token>), one by typing the short code. The host sets up a match (Base
-    and Your word, two rounds) and launches it: the first round's word is the platform's, unknown to the run, so one
+    room, one joins by the shared URL (?room=<token>), one by typing the short code. The host sets up a match (one
+    Base round, then one Your word) and launches it: the first round's word is the platform's, unknown to the run, so one
     player uses all their tries, is shown the word (D26) and the others type it; the second is proposed.
 
     ⛔ Non-destructive:
@@ -183,9 +183,11 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
     expect(token).toMatch(/^[0-9a-f-]{36}$/)
     openHost = host
     openToken = token
-    // alone, the host may set up a match but not launch it
+    // alone, the host may launch a match and play it alone, but with no Your word rounds
     await expect(host.getByTestId('party-setup')).toBeVisible()
-    await expect(host.getByTestId('party-launch')).toBeDisabled()
+    await expect(host.getByTestId('party-launch')).toBeEnabled()
+    await expect(host.getByTestId('party-rounds-proposed-more')).toBeDisabled()
+    await expect(host.getByTestId('party-mode-proposed')).toContainText('With two players at least')
 
     // by the link: the token is already there
     const bea = await newPlayer(browser)
@@ -209,7 +211,7 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
 
     // the host's list grows by itself (server-sent events)
     for (const p of [host, bea, carlos]) await expect(p.getByTestId('party-players').locator('li')).toHaveCount(3, { timeout: 15000 })
-    await expect(host.getByTestId('party-launch')).toBeEnabled()
+    await expect(host.getByTestId('party-rounds-proposed-more')).toBeEnabled()
     // only the host sets up matches
     for (const p of [bea, carlos]) {
         await expect(p.getByTestId('party-setup')).toHaveCount(0)
@@ -225,10 +227,14 @@ test('a match: set up and launched by the host; a platform round, the standings 
     test.setTimeout(240_000)
     const [host, bea, carlos] = players
 
-    // the set-up: Base (chosen to begin with) and Your word; two rounds; a pause long enough to look at it
-    await expect(host.getByTestId('party-mode-base')).toHaveAttribute('aria-pressed', 'true')
-    await host.getByTestId('party-mode-proposed').click()
-    await host.getByTestId('party-rounds').fill('2')
+    // the set-up: 5 Base to begin with, down to 1, and 1 Your word; a pause long enough to look at it
+    await expect(host.getByTestId('party-rounds-base')).toHaveText('5')
+    await expect(host.getByTestId('party-propose-seconds')).toBeHidden()
+    for (let i = 0; i < 4; i++) await host.getByTestId('party-rounds-base-less').click()
+    await host.getByTestId('party-rounds-proposed-more').click()
+    await expect(host.getByTestId('party-propose-seconds')).toBeVisible()
+    await expect(host.getByTestId('party-rounds-base')).toHaveText('1')
+    await expect(host.getByTestId('party-rounds-proposed')).toHaveText('1')
     await host.getByTestId('party-pause-seconds').fill('8')
     await host.getByTestId('party-launch').click()
     for (const p of players) await expect(roomOf(p)).toHaveAttribute('data-match', 'playing', { timeout: 15000 })
@@ -307,10 +313,9 @@ test('a match: set up and launched by the host; a platform round, the standings 
         await expect(p.getByTestId('party-history')).toContainText('Match 1')
     }
     // the next match's set-up starts as the last one was
-    await expect(host.getByTestId('party-mode-base')).toHaveAttribute('aria-pressed', 'true')
-    await expect(host.getByTestId('party-mode-proposed')).toHaveAttribute('aria-pressed', 'true')
-    await expect(host.getByTestId('party-mode-fewest')).toHaveAttribute('aria-pressed', 'false')
-    await expect(host.getByTestId('party-rounds')).toHaveValue('2')
+    await expect(host.getByTestId('party-rounds-base')).toHaveText('1')
+    await expect(host.getByTestId('party-rounds-proposed')).toHaveText('1')
+    await expect(host.getByTestId('party-rounds-fewest')).toHaveText('0')
 })
 
 test('console (RF27): the room listed with its match; another launched; an admin closes the room and its players see it', async () => {
@@ -320,14 +325,20 @@ test('console (RF27): the room listed with its match; another launched; an admin
     await expect(row).toContainText('Ana e2e', { timeout: 15000 })
     await expect(row).toContainText('open')
 
-    // a match needs a mode: none chosen, refused on the page
-    await host.getByTestId('party-mode-base').click()
-    await host.getByTestId('party-mode-proposed').click()
-    await expect(host.getByTestId('party-mode-base')).toHaveAttribute('aria-pressed', 'false')
+    // a match needs a round: none chosen, refused on the page
+    await host.getByTestId('party-rounds-base-less').click()
+    await host.getByTestId('party-rounds-proposed-less').click()
+    await expect(host.getByTestId('party-rounds-base-less')).toBeDisabled()
+    await expect(host.getByTestId('party-propose-seconds')).toBeHidden()
     await host.getByTestId('party-launch').click()
-    await expect(host.locator('.toast')).toContainText('one mode at least')
+    await expect(host.locator('.toast')).toContainText('one round at least')
+    // shrinking's tries: marked and unmarked
+    await host.getByTestId('party-shrinking-3').click()
+    await expect(host.getByTestId('party-shrinking-3')).toHaveAttribute('aria-pressed', 'true')
+    await host.getByTestId('party-shrinking-3').click()
+    await expect(host.getByTestId('party-shrinking-3')).toHaveAttribute('aria-pressed', 'false')
     // a second match, Your word only: it is on when the admin closes the room
-    await host.getByTestId('party-mode-proposed').click()
+    await host.getByTestId('party-rounds-proposed-more').click()
     await host.getByTestId('party-launch').click()
     for (const p of players.slice(0, 3)) await expect(roomOf(p)).toHaveAttribute('data-match', 'playing', { timeout: 15000 })
 
@@ -366,6 +377,25 @@ test('the game of the day (F3): an invalid guess, a wrong one, a reload half-way
     await player.keyboard.press('Enter')
     await expect(player.locator('.toast')).toContainText('Not in the word list')
     await erase(player)
+    // a tile of the row touched takes the next letter, which goes on to the next empty tile; an arrow moves back
+    const tiles = player.locator('.board .row').nth(0).locator('.tile')
+    await player.keyboard.type('AB')
+    await tiles.nth(3).click()
+    await expect(tiles.nth(3)).toHaveClass(/active/)
+    await player.keyboard.type('C')
+    await expect(tiles).toHaveText(['A', 'B', '', 'C', ''])
+    await expect(tiles.nth(4)).toHaveClass(/active/)
+    await player.keyboard.type('D')
+    await expect(tiles.nth(2)).toHaveClass(/active/)
+    await player.keyboard.press('ArrowLeft')
+    await expect(tiles.nth(1)).toHaveClass(/active/)
+    await player.keyboard.press('Enter')
+    await expect(player.locator('.toast')).toContainText('Not enough letters')
+    // from the last tile, delete empties the row
+    for (let i = 0; i < 4; i++) await player.keyboard.press('ArrowRight')
+    await expect(tiles.nth(4)).toHaveClass(/active/)
+    await erase(player)
+    await expect(tiles).toHaveText(['', '', '', '', ''])
     await player.keyboard.type(E2E_PARTY_WORDS[3].toUpperCase())
     await player.keyboard.press('Enter')
     await expect(player.locator('.board .row').nth(0).locator('.tile.absent, .tile.present, .tile.correct')).toHaveCount(5, { timeout: 10000 })

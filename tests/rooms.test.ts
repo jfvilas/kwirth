@@ -78,15 +78,15 @@ test('a room by its token and its short code; the host launches a match; it is p
 
     // the set-up: only the host; checked; more platform rounds than solutions is refused
     const token = host.room.token
-    error(await answerLaunch(log, token, bea.playerId, { modes: [EPartyMode.BASE], rounds: 1 }, T0), 403, EApiError.FORBIDDEN)
-    error(await answerLaunch(log, token, host.playerId, { modes: [], rounds: 1 }, T0), 400, EApiError.BAD_REQUEST)
-    error(await answerLaunch(log, token, host.playerId, { modes: [EPartyMode.BASE], rounds: 3 }, T0), 409, EApiError.CONFLICT)
-    const launched = view(await answerLaunch(log, token, host.playerId, { modes: [EPartyMode.PROPOSED, EPartyMode.BASE], rounds: 2 }, T0))
+    error(await answerLaunch(log, token, bea.playerId, { rounds: { [EPartyMode.BASE]: 1 } }, T0), 403, EApiError.FORBIDDEN)
+    error(await answerLaunch(log, token, host.playerId, { rounds: {} }, T0), 400, EApiError.BAD_REQUEST)
+    error(await answerLaunch(log, token, host.playerId, { rounds: { [EPartyMode.BASE]: 3 } }, T0), 409, EApiError.CONFLICT)
+    const launched = view(await answerLaunch(log, token, host.playerId, { rounds: { [EPartyMode.PROPOSED]: 1, [EPartyMode.BASE]: 1 } }, T0))
     assert.equal(launched.match?.status, EMatchStatus.PLAYING)
     assert.deepEqual(launched.match?.rounds.map(r => r.mode), [EPartyMode.BASE, EPartyMode.PROPOSED])
     assert.equal(launched.match?.rounds[0].status, ERoundStatus.PLAYING)
     assert.equal(launched.code, host.room.code, 'the room stays open: its code too')
-    error(await answerLaunch(log, token, host.playerId, { modes: [EPartyMode.BASE], rounds: 1 }, T0), 409, EApiError.CONFLICT)
+    error(await answerLaunch(log, token, host.playerId, { rounds: { [EPartyMode.BASE]: 1 } }, T0), 409, EApiError.CONFLICT)
 
     // round 1 (BASE): a guess that is not a word uses no try; the word only once finished (D26)
     const rejected = (await answerPartyGuess(log, token, bea.playerId, 1, { guess: 'qxzwj' }, later(1))).body as IPartyGuessReply
@@ -120,7 +120,7 @@ test('a room by its token and its short code; the host launches a match; it is p
     assert.equal(done.match?.status, EMatchStatus.FINISHED)
     assert.equal(done.status, ERoomStatus.OPEN)
     assert.equal(done.history.length, 1)
-    assert.deepEqual(done.lastConfig?.modes, [EPartyMode.BASE, EPartyMode.PROPOSED])
+    assert.deepEqual(done.lastConfig?.rounds, { [EPartyMode.BASE]: 1, [EPartyMode.FEWEST]: 0, [EPartyMode.FASTEST]: 0, [EPartyMode.SHRINKING]: 0, [EPartyMode.PROPOSED]: 1 })
     // a new player comes in between matches
     entry(await answerJoin(log, { room: host.room.code, name: 'Dani' }, later(201)))
 })
@@ -129,7 +129,7 @@ test('stop a match and close the room, by the host', async () => {
     forgetCreations()
     const host = entry(await answerCreate(log, { name: 'Ana' }, 'ip-9', T0))
     const bea = entry(await answerJoin(log, { room: host.room.token, name: 'Bea' }, T0))
-    view(await answerLaunch(log, host.room.token, host.playerId, { modes: [EPartyMode.PROPOSED], rounds: 2 }, T0))
+    view(await answerLaunch(log, host.room.token, host.playerId, { rounds: { [EPartyMode.PROPOSED]: 2 } }, T0))
     error(await answerCancelMatch(log, host.room.token, bea.playerId, T0), 403, EApiError.FORBIDDEN)
     const stopped = view(await answerCancelMatch(log, host.room.token, host.playerId, later(1)))
     assert.equal(stopped.match?.status, EMatchStatus.CANCELLED)
@@ -199,7 +199,7 @@ test('console (RF27): the list, open first; an admin closes a room and its match
     forgetCreations()
     const host = entry(await answerCreate(log, { name: 'Zoe' }, 'ip-7', T0))
     entry(await answerJoin(log, { room: host.room.token, name: 'Yago' }, T0))
-    view(await answerLaunch(log, host.room.token, host.playerId, { modes: [EPartyMode.PROPOSED], rounds: 1 }, T0))
+    view(await answerLaunch(log, host.room.token, host.playerId, { rounds: { [EPartyMode.PROPOSED]: 1 } }, T0))
     const listed = await runCommand(consoleReq(EWordmasterCommand.LIST_ROOMS), false, 'viewer')
     const mine = listed.rooms?.find(r => r.token === host.room.token)
     assert.deepEqual({ ...mine, createdAt: undefined, lastActivityAt: undefined }, {
