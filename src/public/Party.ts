@@ -333,8 +333,8 @@ const invite = (view: IRoomView): HTMLElement => {
         box.appendChild(code)
     }
     const links = el('div', 'links')
-    if (view.code) links.appendChild(button('secondary', 'Copy code', () => void copy(view.code ?? '', 'Code')))
-    links.appendChild(button('secondary', 'Share link', () => void shareLink(view.token)))
+    if (view.code) links.appendChild(button('primary', 'COPY CODE', () => void copy(view.code ?? '', 'Code')))
+    links.appendChild(button('primary', 'SHARE LINK', () => void shareLink(view.token)))
     box.appendChild(links)
     const token = el('p', 'hint token', view.token)
     token.dataset.testid = 'party-token'
@@ -342,7 +342,8 @@ const invite = (view: IRoomView): HTMLElement => {
     return box
 }
 
-const playersList = (view: IRoomView): HTMLElement[] => {
+// A card: who is in the room; for the host, removing them and closing the room.
+const playersCard = (view: IRoomView): HTMLElement => {
     const inRoom = view.players.filter(p => !p.removed)
     const list = el('ul', 'players')
     list.dataset.testid = 'party-players'
@@ -354,7 +355,10 @@ const playersList = (view: IRoomView): HTMLElement[] => {
         if (view.me.host && !p.host) item.appendChild(iconButton(ICON_CLOSE, () => confirmThen(`Remove ${p.name}?`, () => void act('/remove', { seat: p.seat })), `Remove ${p.name}`))
         list.appendChild(item)
     }
-    return [el('h3', undefined, `Players (${inRoom.length})`), list]
+    const card = el('section', 'round-card')
+    card.append(el('h3', undefined, `Players (${inRoom.length})`), list)
+    if (view.me.host) card.appendChild(button('primary', 'CLOSE THE ROOM', () => confirmThen('Close the room for everybody?', () => void act('/close'))))
+    return card
 }
 
 const emptyRounds = (): Record<EPartyMode, number> => {
@@ -428,7 +432,8 @@ const shrinkingTries = (config: IMatchConfig, changed: () => void): HTMLElement 
     F6b: the host sets up the next match (as the last one, to begin with) and launches it: the rounds of each mode,
     in blocks in the table's order, are played to the end, with nothing else to set up.
 */
-const matchSetup = (view: IRoomView): HTMLElement => {
+// Two cards: the rounds of each mode, and the times with the launch (the screen's last).
+const matchSetup = (view: IRoomView): [HTMLElement, HTMLElement] => {
     const config = setupOf(view)
     const box = el('section', 'round-card match-setup')
     box.dataset.testid = 'party-setup'
@@ -452,11 +457,15 @@ const matchSetup = (view: IRoomView): HTMLElement => {
         modes.appendChild(row)
     }
     box.appendChild(modes)
+
+    // the last card of the screen: the times, and the launch
+    const last = el('section', 'round-card match-setup')
+    last.dataset.testid = 'party-launch-card'
     const numbers = el('div', 'numbers')
     numbers.appendChild(field('Seconds a round', numberInput(config.playSeconds ?? 180, 30, 3600, 'party-play-seconds', n => { config.playSeconds = n })))
     numbers.appendChild(field('Pause between rounds', numberInput(config.pauseSeconds ?? 10, 3, 120, 'party-pause-seconds', n => { config.pauseSeconds = n })))
     numbers.appendChild(proposeField)
-    box.appendChild(numbers)
+    last.appendChild(numbers)
     changed()
     const launch = button('primary', 'LAUNCH', () => {
         if (!totalOf(config)) {
@@ -466,9 +475,9 @@ const matchSetup = (view: IRoomView): HTMLElement => {
         void act('/matches', config)
     })
     launch.dataset.testid = 'party-launch'
-    box.appendChild(launch)
-    box.appendChild(el('p', 'hint', players < 2 ? 'Nobody else is in the room yet: you can play alone, or wait for them.' : `It is played by the ${players} players in the room now.`))
-    return box
+    last.appendChild(launch)
+    last.appendChild(el('p', 'hint', players < 2 ? 'Nobody else is in the room yet: you can play alone, or wait for them.' : `It is played by the ${players} players in the room now.`))
+    return [box, last]
 }
 
 const history = (view: IRoomView): HTMLElement[] => {
@@ -482,7 +491,9 @@ const history = (view: IRoomView): HTMLElement[] => {
         item.appendChild(el('span', undefined, outcome))
         list.appendChild(item)
     }
-    return [el('h3', undefined, 'Matches'), list]
+    const card = el('section', 'round-card')
+    card.append(el('h3', undefined, 'Matches'), list)
+    return [card]
 }
 
 // The last match, over: its final standings and its rounds.
@@ -500,12 +511,13 @@ const between = (view: IRoomView): HTMLElement[] => {
     const parts: HTMLElement[] = []
     if (view.me.removed) parts.push(el('p', 'error', 'The host took you out of this room.'))
     if (view.match) parts.push(...finalOf(view.match))
-    if (view.me.host) parts.push(matchSetup(view))
+    const [setupCard, launchCard] = view.me.host ? matchSetup(view) : []
+    if (setupCard) parts.push(setupCard)
     else parts.push(el('p', 'hint waiting', view.match ? 'Waiting for the host to launch another match…' : 'Waiting for the host to launch a match…'))
     parts.push(invite(view))
-    parts.push(...playersList(view))
+    parts.push(playersCard(view))
     parts.push(...history(view))
-    if (view.me.host) parts.push(button('secondary', 'Close the room', () => confirmThen('Close the room for everybody?', () => void act('/close'))))
+    if (launchCard) parts.push(launchCard)
     return parts
 }
 
@@ -668,7 +680,7 @@ const playing = (view: IRoomView, match: IMatchView, reveal?: number): HTMLEleme
     const progress = el('span', 'hint', now ? `Round ${now.number} of ${match.rounds.length} · ${MODE_LABEL[now.mode]}` : `${done.length} of ${match.rounds.length} rounds played`)
     progress.dataset.testid = 'party-progress'
     top.appendChild(progress)
-    if (view.me.host) top.appendChild(button('secondary small', 'Stop', () => confirmThen('Stop the match for everybody? What was played keeps its points.', () => void act('/matches/current/cancel'))))
+    if (view.me.host) top.appendChild(button('primary small', 'STOP', () => confirmThen('Stop the match for everybody? What was played keeps its points.', () => void act('/matches/current/cancel'))))
     parts.push(top)
     if (view.me.removed) parts.push(el('p', 'error', 'The host took you out of this room.'))
     else if (!match.seats.includes(view.me.seat)) parts.push(el('p', 'hint', 'You came in during this match: you play from the next one.'))
