@@ -399,6 +399,43 @@ actividad. Fases propuestas:
 
 ## Estado
 
+**2026-12-14 — 0.1.2 publicada** (usuario: «cl9 y bbpm de wordmaster»). Recoge lo de abajo desde la 0.1.1: carga
+automática del diccionario, soluciones por lema y Zipf configurable con *Regenerate solutions*, `manual_solution`,
+salto a la RAE, filtro del diccionario, calendario en dos tablas, estadísticas con la palabra del día y las tablas
+en `useStandardTable` de common-front 0.5.99 (fuera la copia local del hook). Harness 111/111 (cobertura 94,88 % ·
+91,86 % · 89,34 %), e2e 16/16. En dev el diccionario se volvió a cargar con Load RLA-ES + Load Wiktionary (7 422
+palabras, 2 437 soluciones). Lo siguiente sigue siendo V2.1.
+
+**2026-12-14 — Marca a mano que se respeta (`manual_solution`)** (usuario: «si añado a mano algo como solution
+¿se mantiene al importar?» → «sí, adelante con manual_solution»).
+- `IWordmasterWord.manualSolution` y columna `wordmaster_words.manual_solution`: la pone `SET_SOLUTION` (marcar
+  o desmarcar). `setSolutions` (Regenerate, las cargas) se salta esas palabras y el merge de `upsertWords` no sube
+  una que se desmarcó a mano (`is_solution OR (excluded.is_solution AND NOT manual_solution)`).
+- En la tabla, «by hand» con tooltip junto al check. Diccionario: también salto a la RAE (`dle.rae.es`), filtro
+  Solutions / Valid guesses / All words y la tabla de `useStandardTable` de common-front 0.5.99.
+- Dev, sin migraciones: se borró `wordmaster_words` (iba con `dle_status`/`dle_checked_at` sobrantes del
+  comprobador DLE). Se pierden las palabras importadas fuera de las listas y las marcas actuales; el diccionario
+  se vuelve a cargar con Load RLA-ES + Load Wiktionary (o él solo en el siguiente arranque del back, por `seedDictionary`).
+- Harness 111/111; e2e de consola 11/11 (comprueba «by hand»).
+
+**2026-12-14 — Soluciones por Wiktionary y frecuencia configurable** (usuario: faltaban acebo, ácaro, avena;
+«básate en Wiktionary», «genera con 2», «quiero configurar Zipf y regenerar en la consola»).
+- Candidatas = palabras de RLA-ES que Wiktionary titula como lema (Sustantivo, Adjetivo, Adverbio, Verbo,
+  Preposición, Conjunción, Pronombre; no propio) y que no da como «Forma del plural de». Fuera las reglas propias
+  (formas base por flags, sueltas). `RLA_ES_CANDIDATES` lleva cada una con su Zipf: 2 676 candidatas; con 3 → 1 297
+  soluciones, con 2 → 2 021, con 1,5 → 2 274.
+- Ajuste `solutionMinZipf` (2 por defecto, 0–7) y comando `REGENERATE_SOLUTIONS` (botón *Regenerate solutions*):
+  aplica el umbral en los dos sentidos a las candidatas; lo importado y lo de Wiktionary conserva sus marcas.
+- Se pierden como solución (Wiktionary no tiene su página de lema): funda, cobro. Se pueden marcar a mano.
+- Además: estadísticas con la palabra de cada día; calendario en dos tablas (próximos a la izquierda, jugados a la
+  derecha). Harness 110/110, cobertura 94,84 % · 91,77 % · 89,25 %.
+
+**2026-12-14 — 0.1.2: carga automática del diccionario** (usuario: «carga automática pero mantén los botones, la
+RAE se actualiza una vez al año»). `startChannel` llama a `seedDictionary()`: con el diccionario vacío carga
+RLA-ES y Wiktionary; con palabras no toca nada. Los botones Load RLA-ES / Load Wiktionary se quedan para recargar
+tras una versión con listas nuevas (solo añaden y actualizan). Harness 109/109 (`seed.test.ts`, BD propia vacía),
+cobertura 94,62 % · 91,19 % · 88,75 %.
+
 **2026-12-14 — 0.1.1: fuera el comprobador del DLE** (usuario; P5 cerrada abajo). Harness 108/108 (salen los 5
 tests del comprobador), cobertura 94,6 % · 91,15 % · 88,6 %.
 
