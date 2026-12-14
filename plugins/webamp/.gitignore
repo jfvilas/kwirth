@@ -1,6 +1,0 @@
-node_modules/
-dist/
-tests/.out/
-docs/*.tgz
-docs/npm/
-e2e/test-results/

@@ -1,6 +1,0 @@
-{
-  "url": "http://localhost:3000",
-  "user": "admin",
-  "pass": "<dev password>",
-  "cluster": "inCluster"
-}
