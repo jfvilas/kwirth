@@ -32,7 +32,7 @@ const MODE_HELP: Record<EPartyMode, string> = {
     [EPartyMode.FEWEST]: 'Fewer tries, more points.',
     [EPartyMode.FASTEST]: 'Sooner, more points: only the time counts.',
     [EPartyMode.SHRINKING]: 'Fewer tries, more points; mark the tries of each round, played from more to fewer.',
-    [EPartyMode.PROPOSED]: 'In turns, a player writes the word for the others; fewer tries, more points.'
+    [EPartyMode.PROPOSED]: 'In turns, a player writes the word for the others; who gets it in time scores the same.'
 }
 
 const STATE_LABEL: Record<EPlayState, string> = {

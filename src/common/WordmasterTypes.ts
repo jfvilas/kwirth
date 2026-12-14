@@ -90,14 +90,14 @@ export const PLAYER_HEADER = 'x-wordmaster-player'  // the player's id; the SSE 
 /*
     The ways a round is played and scored. A match plays the rounds of each one its host chose, in this order. Every
     round is live: it ends when everybody finished or its time is over. Points by place (1st = N, 2nd = N-1…; N = the
-    players of the round), a failure 0, ties share the place; BASE gives N to every winner.
+    players of the round), a failure 0, ties share the place; BASE and PROPOSED give N to every winner.
 */
 export enum EPartyMode {
     BASE = 'base',                  // fixed: N to everyone who wins in time
     FEWEST = 'fewest',              // places by tries
     FASTEST = 'fastest',            // places by time only; the round waits for everybody
     SHRINKING = 'shrinking',        // places by tries; its rounds with 6..2 tries, the ones the host chose
-    PROPOSED = 'proposed'           // a player writes the word (checked, no suggestions); places by tries
+    PROPOSED = 'proposed'           // BASE with a player's word (checked, no suggestions): N to everyone who wins
 }
 
 export enum ERoomStatus {

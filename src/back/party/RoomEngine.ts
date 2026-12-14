@@ -404,7 +404,8 @@ export const roundPoints = (round: IStoredRound, seats: number[]): IRoundPoints[
     return seats.map(seat => {
         const play = winners.find(p => p.seat === seat)
         if (!play) return { seat, points: 0 }
-        if (round.mode === EPartyMode.BASE) return { seat, points: n }
+        // Your word is Base with a player's word: N to every winner
+        if (round.mode === EPartyMode.BASE || round.mode === EPartyMode.PROPOSED) return { seat, points: n }
         const place = 1 + winners.filter(other => score(other) < score(play)).length
         return { seat, points: n - place + 1 }
     })
