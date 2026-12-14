@@ -2,6 +2,19 @@
   {
     "extensionType": "plugin",
     "id": "wordmaster",
+    "version": "0.1.6",
+    "tags": [
+      "game"
+    ],
+    "name": "Wordmaster",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-wordmaster/-/kwirth-plugin-wordmaster-0.1.6.tgz",
+    "description": "Wordmaster plugin for Kwirth - a daily Spanish word guessing game served to anyone over HTTP, with party rooms to play with friends, a public API and an admin console in Kwirth",
+    "icon": "<svg viewBox='0 0 24 24'><g fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='3'/><path d='M7 8l2.5 8 2.5-6 2.5 6 2.5-8'/></g></svg>",
+    "website": "https://github.com/jfvilas/wordmaster"
+  },
+  {
+    "extensionType": "plugin",
+    "id": "wordmaster",
     "version": "0.1.5",
     "tags": [
       "game"
