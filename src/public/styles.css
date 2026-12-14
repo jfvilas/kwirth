@@ -354,6 +354,7 @@ button {
 }
 .step { width: 36px; height: 36px; font-size: 1.2rem; line-height: 1; }
 .step:disabled { opacity: 0.4; cursor: default; }
+.step:focus:not(:focus-visible), .chip:focus:not(:focus-visible) { outline: none; }
 .tries { display: flex; gap: 4px; flex-shrink: 0; }
 .chip { width: 32px; height: 36px; color: var(--text-dim); }
 .chip.selected { border-color: var(--correct-top); background: var(--correct-top); color: #ffffff; }.numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

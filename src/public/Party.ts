@@ -342,7 +342,10 @@ const invite = (view: IRoomView): HTMLElement => {
     return box
 }
 
-// A card: who is in the room; for the host, removing them and closing the room.
+/*
+    A card: who is in the room; for the host, removing them, and closing the room once a match has been played (to
+    end it then; one never closed closes by itself after a day with no match, D27).
+*/
 const playersCard = (view: IRoomView): HTMLElement => {
     const inRoom = view.players.filter(p => !p.removed)
     const list = el('ul', 'players')
@@ -357,7 +360,8 @@ const playersCard = (view: IRoomView): HTMLElement => {
     }
     const card = el('section', 'round-card')
     card.append(el('h3', undefined, `Players (${inRoom.length})`), list)
-    if (view.me.host) card.appendChild(button('primary', 'CLOSE THE ROOM', () => confirmThen('Close the room for everybody?', () => void act('/close'))))
+    const played = view.history.some(m => m.status !== EMatchStatus.PLAYING)
+    if (view.me.host && played) card.appendChild(button('primary', 'CLOSE THE ROOM', () => confirmThen('Close the room for everybody?', () => void act('/close'))))
     return card
 }
 
@@ -440,8 +444,13 @@ const matchSetup = (view: IRoomView): [HTMLElement, HTMLElement] => {
     box.appendChild(el('h3', undefined, view.match ? 'Next match' : 'Set up the match'))
     box.appendChild(el('p', 'hint', 'Choose the rounds of each mode. They are played in this order, from the first to the last, once you launch the match.'))
     const proposeField = field('Seconds to propose', numberInput(config.proposeSeconds ?? 60, 15, 3600, 'party-propose-seconds', n => { config.proposeSeconds = n }))
-    // the time to propose, only with Your word rounds
-    const changed = (): void => { proposeField.hidden = config.rounds[EPartyMode.PROPOSED] === 0 }
+    const launch = button('primary', 'LAUNCH', () => void act('/matches', config))
+    launch.dataset.testid = 'party-launch'
+    // the time to propose, only with Your word rounds; the launch, with one round at least
+    const changed = (): void => {
+        proposeField.hidden = config.rounds[EPartyMode.PROPOSED] === 0
+        launch.disabled = totalOf(config) === 0
+    }
     // the host may play alone; Your word needs somebody else to guess the word
     const players = view.players.filter(p => !p.removed).length
     const modes = el('div', 'modes')
@@ -467,14 +476,6 @@ const matchSetup = (view: IRoomView): [HTMLElement, HTMLElement] => {
     numbers.appendChild(proposeField)
     last.appendChild(numbers)
     changed()
-    const launch = button('primary', 'LAUNCH', () => {
-        if (!totalOf(config)) {
-            toast('Choose one round at least')
-            return
-        }
-        void act('/matches', config)
-    })
-    launch.dataset.testid = 'party-launch'
     last.appendChild(launch)
     last.appendChild(el('p', 'hint', players < 2 ? 'Nobody else is in the room yet: you can play alone, or wait for them.' : `It is played by the ${players} players in the room now.`))
     return [box, last]

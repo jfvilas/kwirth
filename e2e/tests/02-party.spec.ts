@@ -188,6 +188,8 @@ test('a room: the host creates it, one joins by the link, one types the code; ev
     await expect(host.getByTestId('party-launch')).toBeEnabled()
     await expect(host.getByTestId('party-rounds-proposed-more')).toBeDisabled()
     await expect(host.getByTestId('party-mode-proposed')).toContainText('With two players at least')
+    // nothing played yet: the room cannot be closed by its host
+    await expect(host.getByRole('button', { name: 'CLOSE THE ROOM' })).toHaveCount(0)
 
     // by the link: the token is already there
     const bea = await newPlayer(browser)
@@ -316,6 +318,9 @@ test('a match: set up and launched by the host; a platform round, the standings 
     await expect(host.getByTestId('party-rounds-base')).toHaveText('1')
     await expect(host.getByTestId('party-rounds-proposed')).toHaveText('1')
     await expect(host.getByTestId('party-rounds-fewest')).toHaveText('0')
+    // a match played: now the host may close the room (only the host)
+    await expect(host.getByRole('button', { name: 'CLOSE THE ROOM' })).toBeVisible()
+    await expect(bea.getByRole('button', { name: 'CLOSE THE ROOM' })).toHaveCount(0)
 })
 
 test('console (RF27): the room listed with its match; another launched; an admin closes the room and its players see it', async () => {
@@ -325,18 +330,19 @@ test('console (RF27): the room listed with its match; another launched; an admin
     await expect(row).toContainText('Ana e2e', { timeout: 15000 })
     await expect(row).toContainText('open')
 
-    // a match needs a round: none chosen, refused on the page
+    // a match needs a round: none chosen, no launch
     await host.getByTestId('party-rounds-base-less').click()
     await host.getByTestId('party-rounds-proposed-less').click()
     await expect(host.getByTestId('party-rounds-base-less')).toBeDisabled()
     await expect(host.getByTestId('party-propose-seconds')).toBeHidden()
-    await host.getByTestId('party-launch').click()
-    await expect(host.locator('.toast')).toContainText('one round at least')
-    // shrinking's tries: marked and unmarked
+    await expect(host.getByTestId('party-launch')).toBeDisabled()
+    // shrinking's tries: marked, a launch again; unmarked, none
     await host.getByTestId('party-shrinking-3').click()
     await expect(host.getByTestId('party-shrinking-3')).toHaveAttribute('aria-pressed', 'true')
+    await expect(host.getByTestId('party-launch')).toBeEnabled()
     await host.getByTestId('party-shrinking-3').click()
     await expect(host.getByTestId('party-shrinking-3')).toHaveAttribute('aria-pressed', 'false')
+    await expect(host.getByTestId('party-launch')).toBeDisabled()
     // a second match, Your word only: it is on when the admin closes the room
     await host.getByTestId('party-rounds-proposed-more').click()
     await host.getByTestId('party-launch').click()
