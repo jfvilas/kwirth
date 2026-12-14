@@ -336,7 +336,7 @@ button {
 .modes { display: flex; flex-direction: column; }
 .mode-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tile-border); }
 .mode-row:last-child { border-bottom: none; }
-.mode-row.off strong { color: var(--text-dim); }
+.mode-row.disabled strong { color: var(--text-dim); }
 .mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mode-text .hint { font-size: 0.8rem; }
 .stepper { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }

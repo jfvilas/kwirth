@@ -442,7 +442,7 @@ const matchSetup = (view: IRoomView): HTMLElement => {
     const modes = el('div', 'modes')
     for (const m of MODES) {
         const alone = m === EPartyMode.PROPOSED && players < 2
-        const row = el('div', `mode-row${alone ? ' off' : ''}`)
+        const row = el('div', `mode-row${alone ? ' disabled' : ''}`)
         row.dataset.testid = `party-mode-${m}`
         const text = el('div', 'mode-text')
         text.appendChild(el('strong', undefined, MODE_LABEL[m]))
