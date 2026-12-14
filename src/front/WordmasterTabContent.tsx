@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { IContentProps, ChannelAppBar, ChannelNotStarted, EDialogKind, ENotifyLevel, KwirthDialog, MsgBoxButtons, MsgBoxOk, MsgBoxYesNo, TableToolbar } from '@kwirthmagnify/kwirth-common-front'
+import { IContentProps, ChannelAppBar, ChannelNotStarted, EDialogKind, ENotifyLevel, KwirthDialog, MsgBoxButtons, MsgBoxOk, MsgBoxYesNo, TableToolbar, useStandardTable } from '@kwirthmagnify/kwirth-common-front'
 import { EInstanceMessageAction, EInstanceMessageFlow, EInstanceMessageType } from '@kwirthmagnify/kwirth-common'
 import { Box,Button, Checkbox, Chip, DialogContent, Drawer, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, MenuList, Select, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, Tooltip, Typography, useTheme } from '@mui/material'
 import { BarChart as BarChartIcon, Block, ContentCopy, Delete, Description, Download, Edit, ExitToApp, Launch, Menu as MenuIcon, MoreVert, Refresh, Schedule, Settings, Subject, Upload } from '@kwirthmagnify/kwirth-common-front/icons'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import { WordmasterTile } from './icons'
 import { EStatsPeriod, EWordmasterTab, IWordmasterData } from './WordmasterData'
-import { useStandardTable } from './useStandardTable'
-import { API_DOCS, API_V1, ERoomStatus, EWordmasterCommand, IRoomSummary, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
+import { API_DOCS, API_V1, ERoomStatus, EWordFilter, MAX_SOLUTION_ZIPF, MIN_SOLUTION_ZIPF, EWordmasterCommand, IRoomSummary, ICalendarDay, IDailyStats, IWordmasterRequest, IWordmasterSettings, IWordmasterWord, MAX_ATTEMPTS, WORDMASTER_REQUEST, WORDMASTER_ROUTER_ALIAS } from '../common/WordmasterTypes'
 import { addDays, daysBetween, gameNumber, isValidDate } from '../common/Days'
 import { normalizeWord } from '../common/Engine'
 import { settingsProblem } from '../common/Settings'
@@ -20,6 +19,22 @@ const SETTINGS_WIDTH = 600              // the settings dialog's content: fixed,
 const SETTINGS_HEIGHT = 720
 
 const cellText = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+
+// the RAE dictionary (DLE): the page of a word is this URL plus the word
+const RAE_DLE_URL = 'https://dle.rae.es'
+
+const FILTER_LABEL: Record<EWordFilter, string> = {
+    [EWordFilter.ALL]: 'All words',
+    [EWordFilter.SOLUTIONS]: 'Solutions',
+    [EWordFilter.GUESSES]: 'Valid guesses'
+}
+
+// The export's file name, after what it takes.
+const EXPORT_FILE: Record<EWordFilter, string> = {
+    [EWordFilter.ALL]: 'wordmaster-words.txt',
+    [EWordFilter.SOLUTIONS]: 'wordmaster-solutions.txt',
+    [EWordFilter.GUESSES]: 'wordmaster-guesses.txt'
+}
 
 const PERIOD_LABEL: Record<EStatsPeriod, string> = {
     [EStatsPeriod.LAST_7_DAYS]: 'Last 7 days',
@@ -130,10 +145,10 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     // The page of words: again after every change of the dictionary (the counts come back with each one).
     useEffect(() => {
         if (data?.started && instanceId && data.counts) {
-            sendCommand(EWordmasterCommand.LIST_WORDS, { search: data.search, offset: page * PAGE_SIZE, limit: PAGE_SIZE, solutionsOnly: data.solutionsOnly })
+            sendCommand(EWordmasterCommand.LIST_WORDS, { search: data.search, offset: page * PAGE_SIZE, limit: PAGE_SIZE, filter: data.filter })
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [instanceId, data?.counts, data?.search, data?.solutionsOnly, page])
+    }, [instanceId, data?.counts, data?.search, data?.filter, page])
 
     // The search runs in the back, once the user stops typing.
     useEffect(() => {
@@ -154,7 +169,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = data.solutionsOnly ? 'wordmaster-solutions.txt' : 'wordmaster-words.txt'
+        a.download = EXPORT_FILE[data.filter]
         a.click()
         URL.revokeObjectURL(url)
         data.exportText = undefined
@@ -172,22 +187,28 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     }, [data?.importResult])
 
     // The calendar shows every day of its range: the days not drawn yet too (their word is drawn on the day).
-    const calendarRows = useMemo<ICalendarDay[]>(() => {
-        if (!data?.today || !data.settings) return []
+    // Two tables: the next days (tomorrow on) and the played ones (today back to game #1, 30 days at most).
+    const [futureRows, pastRows] = useMemo<[ICalendarDay[], ICalendarDay[]]>(() => {
+        if (!data?.today || !data.settings) return [[], []]
         const known = new Map((data.calendar ?? []).map(d => [d.date, d]))
-        const rows: ICalendarDay[] = []
+        const future: ICalendarDay[] = []
+        const past: ICalendarDay[] = []
         for (let i = -CALENDAR_DAYS; i <= CALENDAR_DAYS; i++) {
             const date = addDays(data.today, i)
-            rows.push(known.get(date) ?? { date, number: gameNumber(data.settings.startDate, date), word: '', display: '', pinned: false })
+            if (date < data.settings.startDate) continue
+            const day = known.get(date) ?? { date, number: gameNumber(data.settings.startDate, date), word: '', display: '', pinned: false }
+            if (i > 0) future.push(day)
+            else past.push(day)
         }
-        return rows
+        return [future, past]
     }, [data?.calendar, data?.today, data?.settings])
 
-    const words = useStandardTable<IWordmasterWord>(data?.words ?? [], w => [w.display, w.word], 'display', { display: 200, word: 200, isSolution: 120 }, 'wordmaster-words')
+    const words = useStandardTable<IWordmasterWord>(data?.words ?? [], w => [w.display, w.word], 'display', { display: 200, word: 200, isSolution: 150 }, 'wordmaster-words')
     const rooms = useStandardTable<IRoomSummary>(data?.rooms ?? [], r => [r.hostName, r.code ?? '', r.status, r.token], 'createdAt',
         { createdAt: 170, hostName: 160, status: 110, playing: 100, players: 90, matches: 100, code: 100, lastActivityAt: 170 }, 'wordmaster-rooms', undefined, 'desc')
-    const calendar = useStandardTable<ICalendarDay>(calendarRows, d => [d.date, String(d.number), d.display], 'date', { date: 140, number: 100, display: 200, pinned: 120 }, 'wordmaster-calendar', undefined, 'desc')
-    const stats = useStandardTable<IDailyStats>(data?.stats ?? [], s => [s.date], 'date', { date: 140, started: 110, finished: 110, won: 110 }, 'wordmaster-stats', undefined, 'desc')
+    const nextDays = useStandardTable<ICalendarDay>(futureRows, d => [d.date, String(d.number), d.display], 'date', { date: 140, number: 80, display: 160, pinned: 90 }, 'wordmaster-calendar-next')
+    const playedDays = useStandardTable<ICalendarDay>(pastRows, d => [d.date, String(d.number), d.display], 'date', { date: 160, number: 80, display: 160 }, 'wordmaster-calendar-played', undefined, 'desc')
+    const stats = useStandardTable<IDailyStats>(data?.stats ?? [], s => [s.date, s.word], 'date', { date: 140, word: 140, started: 110, finished: 110, won: 110 }, 'wordmaster-stats', undefined, 'desc')
 
     // The tab fills the window from wherever it starts; the top is measured against the PAGE (+ scrollY), not the
     // viewport: measured against the viewport, any scroll of the page makes the tab grow by that much, for ever.
@@ -287,17 +308,23 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                     Every word a player may try. The solutions are the words the calendar draws from: one a day, never twice.
                 </Typography>
                 <Button variant='outlined' size='small' startIcon={<Upload />} disabled={!canWrite}
-                    onClick={() => confirm('Load RLA-ES', 'Import the Spanish dictionary that comes with Wordmaster (RLA-ES): its base forms as solutions, every other form as a valid guess. Words already there keep their marks.', () => sendCommand(EWordmasterCommand.LOAD_RLA_ES, {}, true))}
+                    onClick={() => confirm('Load RLA-ES', `Import the Spanish dictionary that comes with Wordmaster (RLA-ES): the words Wiktionary gives as a lemma, at least as common as the settings say (Zipf ${data.settings?.solutionMinZipf ?? ''}), as solutions; every other word as a valid guess. Nothing is deleted and no word loses its mark.`, () => sendCommand(EWordmasterCommand.LOAD_RLA_ES, {}, true))}
                     data-testid='wordmaster-load-rlaes'>Load RLA-ES</Button>
+                <Button variant='outlined' size='small' startIcon={<Refresh />} disabled={!canWrite}
+                    onClick={() => confirm('Regenerate solutions', `Make solutions the words of RLA-ES that Wiktionary gives as a lemma and are at least as common as the settings say (Zipf ${data.settings?.solutionMinZipf ?? ''}), and stop the rest of them from being solutions, even if you marked one by hand. The words you imported and Wiktionary's keep their marks; the calendar does not change.`, () => sendCommand(EWordmasterCommand.REGENERATE_SOLUTIONS, {}, true))}
+                    data-testid='wordmaster-regenerate'>Regenerate solutions</Button>
                 <Button variant='outlined' size='small' startIcon={<Upload />} disabled={!canWrite}
                     onClick={() => confirm('Load Wiktionary', 'Import the words of the Spanish Wiktionary that RLA-ES does not have (pesto, biota…), as valid guesses only: none becomes a solution, and no verb conjugation comes in. Words already there keep their marks.', () => sendCommand(EWordmasterCommand.LOAD_WIKTIONARY, {}, true))}
                     data-testid='wordmaster-load-wiktionary'>Load Wiktionary</Button>
                 <Button variant='outlined' size='small' startIcon={<Upload />} disabled={!canWrite} onClick={() => setImportOpen(true)} data-testid='wordmaster-import'>Import</Button>
-                <Button variant='outlined' size='small' startIcon={<Download />} disabled={data.busy} onClick={() => sendCommand(EWordmasterCommand.EXPORT_WORDS, { solutionsOnly: data.solutionsOnly })} data-testid='wordmaster-export'>Export</Button>
+                <Button variant='outlined' size='small' startIcon={<Download />} disabled={data.busy} onClick={() => sendCommand(EWordmasterCommand.EXPORT_WORDS, { filter: data.filter })} data-testid='wordmaster-export'>Export</Button>
             </Box>
             <TableToolbar title='Words' shown={data.words.length} total={data.wordsTotal} filter={searchText} onFilter={setSearchText} placeholder='Search words…' testId='wordmaster-words-toolbar'
-                detail={`${data.counts?.words ?? 0} words, ${data.counts?.solutions ?? 0} solutions`}>
-                <FormControlLabel sx={{ ml: 0 }} control={<Switch size='small' checked={data.solutionsOnly} onChange={(_e, v) => { data.solutionsOnly = v; setPage(0); setRepaint(n => n + 1) }} />} label='Solutions only' />
+                detail={`${data.counts?.words ?? 0} words: ${data.counts?.solutions ?? 0} solutions, ${(data.counts?.words ?? 0) - (data.counts?.solutions ?? 0)} valid guesses`}>
+                <Select size='small' value={data.filter} onChange={e => { data.filter = e.target.value as EWordFilter; setPage(0); setRepaint(n => n + 1) }}
+                    sx={{ width: 150, flexShrink: 0, '& .MuiSelect-select': { fontSize: 12, py: 0.5, lineHeight: '1.4375em' } }} data-testid='wordmaster-words-filter'>
+                    {Object.values(EWordFilter).map(f => <MenuItem key={f} value={f}>{FILTER_LABEL[f]}</MenuItem>)}
+                </Select>
             </TableToolbar>
             <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, mr: 1 }}>
                 <Table size='small' stickyHeader data-testid='wordmaster-words' sx={{ tableLayout: 'fixed', width: '100%' }}>
@@ -305,7 +332,7 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                         {words.header('display', 'Word')}
                         {words.header('word', 'Normalized')}
                         {words.header('isSolution', 'Solution')}
-                        <TableCell sx={{ width: 80 }} align='right'>Actions</TableCell>
+                        <TableCell sx={{ width: 110 }} align='right'>Actions</TableCell>
                     </TableRow></TableHead>
                     <TableBody>
                         {words.shown.length === 0 ? empty(4, data.wordsTotal === 0 && !data.search ? 'The dictionary is empty: import a word list.' : 'No word matches the search.')
@@ -313,11 +340,22 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                                 <TableRow key={w.word} hover data-testid={`wordmaster-word-${w.word}`}>
                                     <TableCell sx={cellText}>{w.display}</TableCell>
                                     <TableCell sx={{ ...cellText, fontFamily: 'monospace' }}>{w.word}</TableCell>
-                                    <TableCell sx={{ py: 0 }}>
+                                    <TableCell sx={{ ...cellText, py: 0 }}>
                                         <Checkbox size='small' checked={w.isSolution} disabled={!canWrite} data-testid={`wordmaster-solution-${w.word}`}
                                             onChange={(_e, v) => sendCommand(EWordmasterCommand.SET_SOLUTION, { word: w.word, asSolutions: v }, true)} />
+                                        {/* a mark set here stays: Regenerate, Load RAE and an import leave it */}
+                                        {w.manualSolution &&
+                                            <Tooltip title='Set by hand: Regenerate solutions, Load RAE and an import leave it as it is'>
+                                                <Typography component='span' variant='caption' sx={{ color: 'text.secondary' }} data-testid={`wordmaster-manual-${w.word}`}>by hand</Typography>
+                                            </Tooltip>}
                                     </TableCell>
                                     <TableCell align='right' sx={{ py: 0 }}>
+                                        <Tooltip title='Look up in the RAE dictionary'>
+                                            <IconButton size='small' data-testid={`wordmaster-rae-${w.word}`}
+                                                href={`${RAE_DLE_URL}/${encodeURIComponent(w.display.toLowerCase())}`} target='_blank' rel='noopener noreferrer'>
+                                                <Launch fontSize='small' />
+                                            </IconButton>
+                                        </Tooltip>
                                         <Tooltip title='Delete'><span>
                                             <IconButton size='small' disabled={!canWrite} data-testid={`wordmaster-delete-${w.word}`}
                                                 onClick={() => confirm('Delete word', `Delete '${w.display}' from the dictionary? A word that is some day's word cannot be deleted.`, () => sendCommand(EWordmasterCommand.DELETE_WORD, { word: w.word }, true))}>
@@ -344,40 +382,68 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
     const calendarTab = (
         <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 1 }}>
             <Typography variant='body2' sx={{ color: 'text.secondary', mr: 1 }}>
-                The word of each day, from {CALENDAR_DAYS} days ago to {CALENDAR_DAYS} days ahead. A day's word is drawn when the day comes, unless an admin fixes it before; today and the past never change.
+                A day's word is drawn when the day comes, unless an admin fixes it before; today and the past never change.
             </Typography>
-            <TableToolbar title='Calendar' shown={calendar.shown.length} total={calendarRows.length} filter={calendar.filter} onFilter={calendar.setFilter} placeholder='Filter days…' testId='wordmaster-calendar-toolbar'
-                detail={today ? `Today is ${today}, game #${gameNumber(data.settings?.startDate ?? today, today)}` : undefined} />
-            <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, mr: 1 }}>
-                <Table size='small' stickyHeader data-testid='wordmaster-calendar' sx={{ tableLayout: 'fixed', width: '100%' }}>
-                    <TableHead><TableRow>
-                        {calendar.header('date', 'Date')}
-                        {calendar.header('number', 'Game', 'right')}
-                        {calendar.header('display', 'Word')}
-                        {calendar.header('pinned', 'Fixed by an admin')}
-                        <TableCell sx={{ width: 80 }} align='right'>Actions</TableCell>
-                    </TableRow></TableHead>
-                    <TableBody>
-                        {calendar.shown.length === 0 ? empty(5, 'No day to show.')
-                            : calendar.shown.map(d => (
-                                <TableRow key={d.date} hover selected={d.date === today} data-testid={`wordmaster-day-${d.date}`}>
-                                    <TableCell sx={cellText}>{d.date}{d.date === today ? ' (today)' : ''}</TableCell>
-                                    <TableCell align='right'>{d.number}</TableCell>
-                                    <TableCell sx={{ ...cellText, color: d.display ? 'text.primary' : 'text.secondary' }}>{d.display || (d.date > today ? 'drawn on the day' : 'not played')}</TableCell>
-                                    <TableCell>{d.pinned ? 'Yes' : ''}</TableCell>
-                                    <TableCell align='right' sx={{ py: 0 }}>
-                                        <Tooltip title='Fix the word of this day'><span>
-                                            <IconButton size='small' disabled={!canWrite || d.date <= today} data-testid={`wordmaster-pin-${d.date}`}
-                                                onClick={() => { setPinDate(d.date); setPinWord(d.display) }}>
-                                                <Edit fontSize='small' />
-                                            </IconButton>
-                                        </span></Tooltip>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                    </TableBody>
-                </Table>
-            </TableContainer>
+            <Box sx={{ display: 'flex', flex: 1, minHeight: 0, gap: 2, mr: 1 }}>
+                {/* the next days: their words are not drawn yet, an admin may fix one */}
+                <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, gap: 1 }}>
+                    <TableToolbar title='Next days' shown={nextDays.shown.length} total={futureRows.length} filter={nextDays.filter} onFilter={nextDays.setFilter} placeholder='Filter days…' testId='wordmaster-calendar-next-toolbar' />
+                    <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                        <Table size='small' stickyHeader data-testid='wordmaster-calendar-next' sx={{ tableLayout: 'fixed', width: '100%' }}>
+                            <TableHead><TableRow>
+                                {nextDays.header('date', 'Date')}
+                                {nextDays.header('number', 'Game', 'right')}
+                                {nextDays.header('display', 'Word')}
+                                {nextDays.header('pinned', 'Fixed')}
+                                <TableCell sx={{ width: 70 }} align='right'>Actions</TableCell>
+                            </TableRow></TableHead>
+                            <TableBody>
+                                {nextDays.shown.length === 0 ? empty(5, 'No day to show.')
+                                    : nextDays.shown.map(d => (
+                                        <TableRow key={d.date} hover data-testid={`wordmaster-day-${d.date}`}>
+                                            <TableCell sx={cellText}>{d.date}</TableCell>
+                                            <TableCell align='right'>{d.number}</TableCell>
+                                            <TableCell sx={{ ...cellText, color: d.display ? 'text.primary' : 'text.secondary' }}>{d.display || 'drawn on the day'}</TableCell>
+                                            <TableCell>{d.pinned ? 'Yes' : ''}</TableCell>
+                                            <TableCell align='right' sx={{ py: 0 }}>
+                                                <Tooltip title='Fix the word of this day'><span>
+                                                    <IconButton size='small' disabled={!canWrite} data-testid={`wordmaster-pin-${d.date}`}
+                                                        onClick={() => { setPinDate(d.date); setPinWord(d.display) }}>
+                                                        <Edit fontSize='small' />
+                                                    </IconButton>
+                                                </span></Tooltip>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                            </TableBody>
+                        </Table>
+                    </TableContainer>
+                </Box>
+                {/* today and the days played, from game #1 (30 days back at most) */}
+                <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, gap: 1 }}>
+                    <TableToolbar title='Played' shown={playedDays.shown.length} total={pastRows.length} filter={playedDays.filter} onFilter={playedDays.setFilter} placeholder='Filter days…' testId='wordmaster-calendar-played-toolbar'
+                        detail={today ? `Today is ${today}, game #${gameNumber(data.settings?.startDate ?? today, today)}` : undefined} />
+                    <TableContainer sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                        <Table size='small' stickyHeader data-testid='wordmaster-calendar-played' sx={{ tableLayout: 'fixed', width: '100%' }}>
+                            <TableHead><TableRow>
+                                {playedDays.header('date', 'Date')}
+                                {playedDays.header('number', 'Game', 'right')}
+                                {playedDays.header('display', 'Word')}
+                            </TableRow></TableHead>
+                            <TableBody>
+                                {playedDays.shown.length === 0 ? empty(3, 'No day to show.')
+                                    : playedDays.shown.map(d => (
+                                        <TableRow key={d.date} hover selected={d.date === today} data-testid={`wordmaster-day-${d.date}`}>
+                                            <TableCell sx={cellText}>{d.date}{d.date === today ? ' (today)' : ''}</TableCell>
+                                            <TableCell align='right'>{d.number}</TableCell>
+                                            <TableCell sx={{ ...cellText, color: d.display ? 'text.primary' : 'text.secondary' }}>{d.display || 'not played'}</TableCell>
+                                        </TableRow>
+                                    ))}
+                            </TableBody>
+                        </Table>
+                    </TableContainer>
+                </Box>
+            </Box>
         </Box>
     )
 
@@ -489,16 +555,18 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                 <Table size='small' stickyHeader data-testid='wordmaster-stats' sx={{ tableLayout: 'fixed', width: '100%' }}>
                     <TableHead><TableRow>
                         {stats.header('date', 'Date')}
+                        {stats.header('word', 'Word')}
                         {stats.header('started', 'Started', 'right')}
                         {stats.header('finished', 'Finished', 'right')}
                         {stats.header('won', 'Won', 'right')}
                         <TableCell>{`Won in 1…${MAX_ATTEMPTS} attempts`}</TableCell>
                     </TableRow></TableHead>
                     <TableBody>
-                        {stats.shown.length === 0 ? empty(5, 'No day to show.')
+                        {stats.shown.length === 0 ? empty(6, 'No day to show.')
                             : stats.shown.map(s => (
                                 <TableRow key={s.date} hover data-testid={`wordmaster-stats-${s.date}`}>
                                     <TableCell sx={cellText}>{s.date}</TableCell>
+                                    <TableCell sx={{ ...cellText, color: s.word ? 'text.primary' : 'text.secondary' }} data-testid={`wordmaster-stats-word-${s.date}`}>{s.word ?? 'not played'}</TableCell>
                                     <TableCell align='right'>{s.started}</TableCell>
                                     <TableCell align='right'>{s.finished}</TableCell>
                                     <TableCell align='right'>{s.won}</TableCell>
@@ -598,6 +666,10 @@ export const WordmasterTabContent: React.FC<IContentProps> = (props: IContentPro
                         slotProps={{ inputLabel: { shrink: true }, formHelperText: { sx: { color: startDateChanged ? 'warning.main' : undefined } } }} data-testid='wordmaster-settings-start' />
                     <TextField size='small' type='number' label='Requests per minute per player' value={form?.rateLimitPerMinute ?? ''}
                         onChange={e => setField({ rateLimitPerMinute: Number(e.target.value) })} helperText='Above it, the API answers 429 for the rest of the minute' data-testid='wordmaster-settings-ratelimit' />
+                    <TextField size='small' type='number' label='Minimum frequency of a solution (Zipf)' value={form?.solutionMinZipf ?? ''}
+                        onChange={e => setField({ solutionMinZipf: Number(e.target.value) })} slotProps={{ htmlInput: { step: 0.25, min: MIN_SOLUTION_ZIPF, max: MAX_SOLUTION_ZIPF } }}
+                        helperText='3: once per million words (cupón); 2: once per ten million (acebo, ácaro). Applied by Dictionary → Regenerate solutions'
+                        data-testid='wordmaster-settings-zipf' />
                     <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form?.partyEnabled ?? false} onChange={(_e, v) => setField({ partyEnabled: v })} data-testid='wordmaster-settings-party' />}
                         label='Party rooms (players create rooms and play in turns)' />
                     <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
