@@ -202,20 +202,21 @@ const myRooms = (): HTMLElement => {
             })
             open.dataset.testid = `party-my-room-open-${reply.token}`
             item.appendChild(open)
-            // tidying up: its host closes it for everybody; a guest forgets it in this browser
-            const drop = (): void => {
-                forgetRoom(reply.token)
-                item.remove()
-                card.hidden = list.children.length === 0
+            // tidying up: its host closes it for everybody; a guest leaves it (their name is free again)
+            const tidy = (action: string): void => {
+                partyCall<IRoomView>('POST', `/${reply.token}/${action}`, undefined, seats[reply.token]).then(answer => {
+                    if (failed(answer)) {
+                        toast(answer.message, 3500)
+                        return
+                    }
+                    forgetRoom(reply.token)
+                    item.remove()
+                    card.hidden = list.children.length === 0
+                }).catch(unreachable)
             }
             const close = reply.me.host
-                ? iconButton(ICON_CLOSE, () => confirmThen(`Close the room ${reply.code ?? ''} for everybody?`, () => {
-                    partyCall<IRoomView>('POST', `/${reply.token}/close`, undefined, seats[reply.token]).then(answer => {
-                        if (failed(answer)) toast(answer.message, 3500)
-                        else drop()
-                    }).catch(unreachable)
-                }), `Close the room ${reply.code ?? ''}`)
-                : iconButton(ICON_CLOSE, () => confirmThen(`Take the room ${reply.code ?? ''} off your list?`, drop), `Forget the room ${reply.code ?? ''}`)
+                ? iconButton(ICON_CLOSE, () => confirmThen(`Close the room ${reply.code ?? ''} for everybody?`, () => tidy('close')), `Close the room ${reply.code ?? ''}`)
+                : iconButton(ICON_CLOSE, () => confirmThen(`Leave the room ${reply.code ?? ''}?`, () => tidy('leave')), `Leave the room ${reply.code ?? ''}`)
             close.dataset.testid = `party-my-room-close-${reply.token}`
             item.appendChild(close)
             list.appendChild(item)
