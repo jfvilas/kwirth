@@ -350,3 +350,84 @@ Convive con la palabra del día, que no cambia.
   dictado o tecleado es incómodo. Opciones: (a) solo el UUID, y la URL como camino normal; (b) además del UUID,
   un **código corto** de la sala (p. ej. 6 letras, válido solo mientras se puede entrar), que es lo que se
   teclea. Propuesta: (b).
+
+## 12. Jugadores y cuentas
+
+> **Pedido el 2026-12-14 (usuario)**: un proceso de *signup* con validación por email **opcional**, enviada por
+> un **sender** de Kwirth; y que se borren los jugadores sin *signup* que lleven **1 año** inactivos. Revisa D6
+> (sin cuentas): pasa a haber jugadores en el back. **BORRADOR: las D marcadas *(propuesta)* esperan tu OK.**
+
+### Dos modos de jugador (usuario)
+
+| | **Anónimo** (el de hoy) | **Con cuenta** (email validado) |
+|---|---|---|
+| Identidad | un id que el back da al navegador y este guarda (como RF22) | la cuenta: su email validado |
+| Entra desde otro dispositivo | no: otro navegador es otro jugador | sí: con un código al email, o con un **IdP de Kwirth** |
+| Estadísticas del día | en el back, ligadas al id | en el back, ligadas a la cuenta |
+| Nombre visible | libre (único solo dentro de cada sala) | **reservado**: nadie más puede usarlo |
+| Sus salas (*Your rooms*) e historial de party | los de ese navegador | los de la cuenta, en cualquier dispositivo |
+| Borrado | a **1 año sin actividad** se borra todo lo suyo | nunca por inactividad; él puede borrar su cuenta |
+
+### Flujo
+
+1. Quien juega por primera vez (el día o la party) recibe un **id de jugador** del back: es un anónimo. Lo que
+   ya tuviera en el navegador (estadísticas, salas) se sube con él.
+2. **Signup**: elige su nombre visible (que queda reservado) y, **si quiere**, da un email. Sin email, la cuenta
+   sigue ligada a ese navegador.
+3. Con email, Wordmaster le manda un **enlace de validación** por el sender configurado. Al abrirlo, el email
+   queda validado y la cuenta se puede usar desde cualquier dispositivo.
+4. **Entrar en otro dispositivo** (solo cuentas validadas): un **código de 6 cifras** al email, o un **IdP de
+   Kwirth** (Google, Entra…) cuyo email coincida y venga verificado. Lo jugado como anónimo en ese navegador se
+   une a la cuenta.
+
+### Requisitos
+
+- **RF30** Id de jugador para todo navegador que juega (RF22 se generaliza): el back lo crea, el navegador lo
+  guarda; cada petición del jugador actualiza su **última actividad** (como mucho una escritura por día).
+- **RF31** Estadísticas del día **en el back**, por jugador (RF4 deja de depender solo del navegador).
+- **RF32** Signup: nombre visible **único** entre las cuentas; email opcional.
+- **RF33** Validación por email: enlace de un solo uso que **caduca** (24 h), enviado por el sender y la
+  configuración que el admin elige en los ajustes. Se puede pedir otra vez (con límite).
+- **RF34** Login en otro dispositivo: código de 6 cifras al email validado (caduca a los 10 min, 5 intentos) o
+  IdP de Kwirth.
+- **RF35** Cuenta en cualquier dispositivo: estadísticas, *Your rooms* (su sitio en cada sala) e historial de
+  matches.
+- **RF36** El jugador puede **cerrar sesión** en un dispositivo y **borrar su cuenta** (se borra todo lo suyo).
+- **RF37** Limpieza: un anónimo con **1 año sin actividad** se borra con todo lo suyo. Las cuentas no caducan.
+- **RF38** Admin (consola): sender y configuración del email, si el signup está abierto, IdPs admitidos, días de
+  inactividad (365 por defecto), y una lista de cuentas (buscar, borrar).
+
+### Decisiones
+
+- **D30 — Dos modos: anónimo y con cuenta** (usuario). El anónimo es el modo de hoy.
+- **D31 — La validación del email la decide el jugador** (usuario): puede tener cuenta sin email; entonces vale
+  solo en ese navegador.
+- **D32 — Entrar con cuenta: email validado o IdP de Kwirth** (usuario). *(propuesta)* Sin contraseñas: un
+  código al email, para no guardar ni gestionar contraseñas.
+- **D33 — Se borran los anónimos con 1 año sin actividad** (usuario): todo navegador que juega es un jugador del
+  back (usuario). *(propuesta)* El plazo, configurable.
+- **D34 — D6 cambia** *(propuesta)*: Wordmaster guarda un id por navegador, sus estadísticas y su última
+  actividad, y de las cuentas el nombre y el email. Nada más (ni IP ni dispositivo).
+- **D35 — Los emails salen por un sender de Kwirth** (usuario), elegido en los ajustes; sin sender configurado
+  no hay validación ni login por código (el signup sin email sigue funcionando).
+- **D36 — Los IdP son los de Kwirth** (usuario). ⚠️ Hoy el core no los ofrece a los plugins (solo los usa su
+  login): hace falta un **cambio en el core**, un acceso a los IdP para los plugins como el de los senders
+  (listar los habilitados, construir la URL de autorización con la redirect URI de Wordmaster, procesar la
+  vuelta). Es otro producto (Kwirth) y otra sesión.
+
+### En voz alta
+
+- **Deja de ser «sin datos personales»**: un email es un dato personal. Hace falta decirlo en la página
+  (qué se guarda, para qué, cómo borrarlo).
+- **Un sender de email real manda correos a personas reales**: los e2e no pueden pasar por ahí; el contrato se
+  prueba con un sender falso.
+- **Un IdP necesita su redirect URI registrada** en el proveedor (la de Wordmaster, además de la del core).
+- **Nombre reservado**: un anónimo con ese nombre en una sala abierta lo conserva hasta que salga.
+
+### Abierto (cuentas)
+
+- **P10** — ¿El código de 6 cifras al email, o un enlace mágico? Propuesta: código (sirve igual en el móvil y
+  no depende de abrir el correo en el mismo dispositivo).
+- **P11** — Al entrar con cuenta en un navegador que ya era un anónimo con estadísticas: ¿se suman a la cuenta o
+  se descartan? Propuesta: se suman (las partidas del día no se repiten: si hay conflicto, gana la de la cuenta).
+- **P12** — ¿Ranking entre cuentas? Fuera de este alcance salvo que lo pidas.
