@@ -89,6 +89,7 @@ const roomPaths = {
     [`${ROOMS}/{token}/remove`]: roomAction('Take a player out (the host)', {
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['seat'], properties: { seat: { type: 'integer' } } } } } }
     }),
+    [`${ROOMS}/{token}/leave`]: roomAction('Leave the room (a guest; the host closes it instead): as if taken out, the name free again'),
     [`${ROOMS}/{token}/close`]: roomAction('Close the room (the host): its match, if any, stops')
 }
 

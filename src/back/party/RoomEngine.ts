@@ -364,6 +364,16 @@ export const removePlayer = (room: IStoredRoom, playerId: string, seat: number, 
     advance(room, now)
 }
 
+// A guest leaves the room: as if the host took them out (their name is free again). The host closes it instead.
+export const leaveRoom = (room: IStoredRoom, playerId: string, now: Date): void => {
+    requireOpen(room)
+    const player = playerOf(room, playerId)
+    if (player.host) refuse(409, EApiError.CONFLICT, 'The host cannot leave the room: close it instead')
+    if (player.removed) refuse(409, EApiError.CONFLICT, 'You are no longer in this room')
+    player.removed = true
+    advance(room, now)
+}
+
 // Closing a room stops its match.
 export const closeRoom = (room: IStoredRoom, now: Date): void => {
     requireOpen(room)

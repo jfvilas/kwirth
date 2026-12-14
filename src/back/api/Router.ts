@@ -4,7 +4,7 @@ import type { ISwaggerUi } from '@kwirthmagnify/kwirth-dce-swagger-ui'
 import { API_V1, API_DOCS, EApiError, IApiErrorBody, IRoomView, PLAYER_HEADER, ROOMS, SWAGGER_UI_DCE } from '../../common/WordmasterTypes'
 import {
     IReply, answerCancelMatch, answerClose, answerCreate, answerJoin, answerLaunch, answerPartyGuess, answerPropose,
-    answerRemove, answerRoom, streamStart, subscribe
+    answerLeave, answerRemove, answerRoom, streamStart, subscribe
 } from '../party/Rooms'
 import { answerGuess, answerSolution, answerToday, currentSettings } from './Answers'
 import { openApiFor } from './OpenApi'
@@ -73,7 +73,8 @@ const addRoomRoutes = (api: Router, log: (text: string) => void): void => {
     api.post(`${ROOMS}/:token/propose`, async (req: Request, res: Response) => send(res, await answerPropose(log, req.params.token, player(req), req.body)))
     api.post(`${ROOMS}/:token/rounds/:round/guess`, async (req: Request, res: Response) => send(res, await answerPartyGuess(log, req.params.token, player(req), roundOf(req), req.body)))
     api.post(`${ROOMS}/:token/remove`, async (req: Request, res: Response) => send(res, await answerRemove(log, req.params.token, player(req), req.body)))
-    api.post(`${ROOMS}/:token/close`, async (req: Request, res: Response) => send(res, await answerClose(log, req.params.token, player(req))))
+    api.post(`${ROOMS}/:token/leave`, async (req: Request, res: Response) => send(res, await answerLeave(log, req.params.token, player(req))))
+    api.post(`${ROOMS}/:token/close`,async (req: Request, res: Response) => send(res, await answerClose(log, req.params.token, player(req))))
 
     // D25: the room as this player sees it, again on every change, as server-sent events.
     api.get(`${ROOMS}/:token/events`, async (req: Request, res: Response) => {

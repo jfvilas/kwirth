@@ -11,7 +11,7 @@ import {
 } from '../db/RoomRepository'
 import {
     IStoredRoom, RoomError, advance, cancelMatch, closeByHost, drawnRounds, guessWord, joinRoom, launchMatch,
-    matchConfig, newRoom, playerOf, proposeWord, removePlayer, viewFor, wordsPlayed
+    leaveRoom, matchConfig, newRoom, playerOf, proposeWord, removePlayer, viewFor, wordsPlayed
 } from './RoomEngine'
 
 /*
@@ -249,7 +249,11 @@ export const answerRemove = (log: (text: string) => void, token: string, playerI
         return changeAndView(token, id, now, room => removePlayer(room, id, seat, now))
     })
 
-export const answerClose = (log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
+// A guest leaves (the host closes instead).
+export const answerLeave = (log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
+    withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => leaveRoom(room, id, now)))
+
+export const answerClose =(log: (text: string) => void, token: string, playerId: unknown, now: Date = new Date()): Promise<IReply<IRoomView>> =>
     withPlayer(log, token, playerId, now, id => changeAndView(token, id, now, room => closeByHost(room, id, now)))
 
 // D25: whether the stream may be opened, and the first view it sends.
