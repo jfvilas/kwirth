@@ -32,11 +32,6 @@ const isConjugation = (affix: IAffix): boolean =>
     Wiktionary: tools/rla-es.mjs). The .dic lists many such forms as loose entries without flags (darán, diera,
     estoy, andan), among good invariable words without flags (ahora, desde, atlas): only that source tells them apart.
 */
-// The .dic's loose entries: a stem with no flags at all, in lowercase (ahora, desde, atlas, darán, aprox).
-export const looseEntries = (dicText: string): Set<string> => {
-    const flagged = new Set(parseDic(dicText).filter(e => e.flags).map(e => e.stem))
-    return new Set(parseDic(dicText).filter(e => !e.flags && e.stem === e.stem.toLowerCase() && !flagged.has(e.stem)).map(e => e.stem))
-}
 
 export const buildWordList =(dicText: string, affText: string, verbFormsOnly: Set<string> = new Set()): [string[], string[]] => {
     const affixes = parseAff(affText)

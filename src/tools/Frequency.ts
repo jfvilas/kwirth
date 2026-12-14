@@ -1,12 +1,9 @@
-import { normalizeWord } from '../common/Engine'
-
 /*
-    The solutions, curated by how common a word is (the user, 2026-12-13): only the words people use. The frequency
-    is wordfreq's (Robyn Speer, https://github.com/rspeer/wordfreq; its data under CC BY-SA 4.0), on the Zipf scale:
-    log10 of the times a word appears per billion words. 3 is once per million words: cupón, yogur, timón; below it
-    come the rare ones (pacho, mirza, ripio). A candidate under the threshold stays a valid guess.
+    How common a word is, for the solutions (the user, 2026-12-13/14): wordfreq's frequencies (Robyn Speer,
+    https://github.com/rspeer/wordfreq; its data under CC BY-SA 4.0), on the Zipf scale: log10 of the times a word
+    appears per billion words. 3 is once per million words (cupón, yogur), 2 once per ten million (acebo, ácaro).
+    The generator stores each candidate's; the threshold is a setting, applied by the back (solutionsAt).
 */
-export const MIN_SOLUTION_ZIPF = 3
 
 /*
     A minimal msgpack reader, enough for wordfreq's files (arrays, its header map, strings, small integers, nil and
@@ -64,15 +61,4 @@ export const zipfTable = (buckets: unknown[]): Map<string, number> => {
         for (const word of bucket) if (typeof word === 'string' && !zipf.has(word)) zipf.set(word, 9 - i / 100)
     })
     return zipf
-}
-
-// The candidates as written (lowercase, accents included): [the common ones, the rest], each sorted by its word.
-export const curateSolutions = (candidates: string[], zipf: Map<string, number>, minZipf: number = MIN_SOLUTION_ZIPF): [string[], string[]] => {
-    const sorted = (list: string[]): string[] => list
-        .map(display => [normalizeWord(display) ?? display, display])
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([, display]) => display)
-    const common = candidates.filter(display => (zipf.get(display) ?? 0) >= minZipf)
-    const rare = candidates.filter(display => (zipf.get(display) ?? 0) < minZipf)
-    return [sorted(common), sorted(rare)]
 }

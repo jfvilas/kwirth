@@ -100,41 +100,39 @@ export const verbFormsOnly = (lines: Iterable<string>): Set<string> => {
     return new Set([...verbForms].filter(word => !others.has(word)))
 }
 
-// A Spanish page that is a lemma (no form of another word) of a common part of speech, or an infinitive.
-const LEMMA_POS = new Set(['noun', 'adj', 'adv', 'prep', 'conj', 'pron', 'intj', 'num', 'det', 'article'])
-const INFINITIVE = /(ar|er|ir|ír)$/
+/*
+    The words a solution may be, as Wiktionary classes them (the user, 2026-12-14: «básate en Wiktionary», no rules
+    of our own): a page titled as a lemma — Sustantivo…, Adjetivo…, Adverbio…, Verbo… (an infinitive), Preposición,
+    Conjunción, Pronombre; not a proper noun — and no page that says it is the plural of another word («Forma del
+    plural de…»). A word may also be a verb form (vuelo, the noun, is a lemma too). Words as written, lowercase,
+    accents included.
+*/
+const LEMMA_TITLE = /^(Sustantivo|Adjetivo|Adverbio|Verbo|Preposición|Conjunción|Pronombre)/
+const PROPER_TITLE = /propio/
+const PLURAL_GLOSS = /^Forma del (femenino )?plural de/
 
-// The tags of a sense that is not standard Spanish: a register, or a region (Wiktionary writes them capitalized).
-const MARKED_TAGS = new Set(['colloquial', 'outdated', 'obsolete', 'archaic', 'dated', 'rare', 'slang', 'vulgar', 'derogatory', 'Lunfardo', 'no-gloss'])
-const STANDARD_REGIONS = new Set(['Spain'])
-const isStandardSense = (sense: unknown): boolean => {
-    const tags = fieldOf(sense, 'tags')
-    if (!Array.isArray(tags)) return true
-    return !tags.some(tag => typeof tag === 'string' && (MARKED_TAGS.has(tag) || (/^[A-Z]/.test(tag) && !STANDARD_REGIONS.has(tag))))
+const glossesOf = (entry: unknown): string[] => {
+    const senses = fieldOf(entry, 'senses')
+    if (!Array.isArray(senses)) return []
+    return senses.flatMap(sense => {
+        const glosses = fieldOf(sense, 'glosses')
+        return Array.isArray(glosses) && typeof glosses[0] === 'string' ? [glosses[0]] : []
+    })
 }
 
-/*
-    The words that are a lemma and never a form of another word: a page of a lemma (a noun, an adverb, a
-    preposition…, or an infinitive) with at least one sense of standard Spanish, and no page of a form (a plural, a
-    conjugation, a participle). RLA-ES's loose entries (ahora, desde, enero) may be a solution only when they are one
-    of these (tools/rla-es.mjs): vamos, genes and darse (forms), depto and aprox (colloquial only) are not.
-    Words as written, lowercase, accents included: desdé (a form) is not desde.
-*/
-export const lemmasOnly = (lines: Iterable<string>): Set<string> => {
+export const solutionLemmas = (lines: Iterable<string>): Set<string> => {
     const lemmas = new Set<string>()
-    const forms = new Set<string>()
+    const plurals = new Set<string>()
     for (const line of lines) {
         const entry = entryOf(line)
         if (textOf(entry, 'lang_code') !== 'es') continue
         const word = (textOf(entry, 'word') ?? '').normalize('NFC')
         if (!word || word !== word.toLowerCase()) continue
-        const pos = textOf(entry, 'pos') ?? 'unknown'
-        const senses = fieldOf(entry, 'senses')
-        const standard = !Array.isArray(senses) || senses.length === 0 || senses.some(isStandardSense)
-        if (isFormOf(entry) || pos === 'participle') forms.add(word)
-        else if (standard && (LEMMA_POS.has(pos) || (pos === VERB_POS && INFINITIVE.test(word)))) lemmas.add(word)
+        if (glossesOf(entry).some(gloss => PLURAL_GLOSS.test(gloss))) plurals.add(word)
+        const title = textOf(entry, 'pos_title') ?? ''
+        if (LEMMA_TITLE.test(title) && !PROPER_TITLE.test(title)) lemmas.add(word)
     }
-    return new Set([...lemmas].filter(word => !forms.has(word)))
+    return new Set([...lemmas].filter(word => !plurals.has(word)))
 }
 
 export const buildWiktionaryGuesses = (lines: Iterable<string>, known: Set<string>): string[] => {
