@@ -168,6 +168,28 @@
   {
     "extensionType": "plugin",
     "id": "wrkactjob",
+    "version": "0.2.1",
+    "tags": [
+      "operations",
+      "kubernetes",
+      "emulator"
+    ],
+    "name": "WRKACTJOB",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-wrkactjob/-/kwirth-plugin-wrkactjob-0.2.1.tgz",
+    "description": "WRKACTJOB channel plugin for Kwirth - IBM i Work with Active Jobs on a 5250 terminal (24x80 or 27x132, colour or green screen), where namespaces are subsystems and pods are jobs; with WRKSYSSTS, WRKSBS, DSPMSG QSYSOPR and WRKJOBSCDE (CronJobs as job schedule entries)",
+    "icon": "Terminal",
+    "website": "https://github.com/jfvilas/wrkactjob",
+    "requires": [
+      {
+        "extensionType": "dce",
+        "id": "blockterm",
+        "minVersion": "0.2.0"
+      }
+    ]
+  },
+  {
+    "extensionType": "plugin",
+    "id": "wrkactjob",
     "version": "0.2.0",
     "tags": [
       "operations",
@@ -234,6 +256,28 @@
     "url": "https://registry.npmjs.org/@jfvilas/kwirth-dce-blockterm/-/kwirth-dce-blockterm-0.1.0.tgz",
     "description": "Block-mode terminal for Kwirth extensions: the IBM 3270 engine, without DOM, and the screen, font and keyboard that paint it in the front end",
     "website": "https://github.com/jfvilas/blockterm"
+  },
+  {
+    "extensionType": "plugin",
+    "id": "sdsf",
+    "version": "0.13.0",
+    "tags": [
+      "operations",
+      "kubernetes",
+      "emulator"
+    ],
+    "name": "SDSF",
+    "url": "https://registry.npmjs.org/@jfvilas/kwirth-plugin-sdsf/-/kwirth-plugin-sdsf-0.13.0.tgz",
+    "description": "SDSF channel plugin for Kwirth - a z/OS SDSF panel on an IBM 3270 terminal (24x80, 32x80 or 27x132, colour or green phosphor), where pods play the part of address spaces",
+    "icon": "Terminal",
+    "website": "https://github.com/jfvilas/sdsf",
+    "requires": [
+      {
+        "extensionType": "dce",
+        "id": "blockterm",
+        "minVersion": "0.1.0"
+      }
+    ]
   },
   {
     "extensionType": "plugin",
